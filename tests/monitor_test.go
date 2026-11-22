@@ -9,6 +9,7 @@ import (
 
 	"go.chrisrx.dev/x/assert"
 
+	"go.chrisrx.dev/psx/emu"
 	"go.chrisrx.dev/psx/emu/emutest"
 	"go.chrisrx.dev/psx/serial"
 )
@@ -553,4 +554,31 @@ func TestMonitorSpeed(t *testing.T) {
 			assert.Equal(t, serial.FastSpeed, baud)
 		})
 	}
+}
+
+// TestMonitorPadWake leaves the clean monitor idle until its screen saver
+// starts, and presses a button, which brings its console back, as a byte
+// from the host does.
+func TestMonitorPadWake(t *testing.T) {
+	m, _, _ := ourMonitor(t)
+	// The status lines, at the top of the console, where the logo, which
+	// starts in the middle, is not in its first second.
+	status := func() int {
+		img := m.Display()
+		lit := 0
+		for y := 10; y < 30; y++ {
+			for x := 0; x < 320; x++ {
+				if c := img.RGBAAt(x, y); c.R+c.G+c.B > 0 {
+					lit++
+				}
+			}
+		}
+		return lit
+	}
+	m.RunFrames(10)
+	assert.Equal(t, true, status() > 0, "the console")
+	m.RunFrames(31 * 60)
+	assert.Equal(t, 0, status(), "the screen saver")
+	m.Hold(1, emu.ButtonStart, 5)
+	assert.Equal(t, true, status() > 0, "the console again")
 }
