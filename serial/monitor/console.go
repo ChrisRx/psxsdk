@@ -3,9 +3,10 @@ package main
 // The monitor's screen is a console: what the monitor sends the host,
 // scrolling up, under two status lines that say what the monitor is doing.
 // It is drawn dim on black, and moved a little every minute, so that a CRT
-// left on the monitor for hours doesn't keep a picture of it. After five
-// minutes with nothing on the cable the console gives way to a logo that
-// bounces around the screen, and the next byte brings the console back.
+// left on the monitor for hours doesn't keep a picture of it. After 30
+// seconds with nothing on the cable or the controllers the console gives
+// way to a logo that bounces around the screen, and the next byte from the
+// host or press of a button brings the console back.
 //
 // The console is drawn only while the monitor waits for the host, between
 // the bytes it reads, so that drawing never holds up a transfer. While a
@@ -26,10 +27,8 @@ const (
 // Times, in lines of the display, which the monitor's clock counts: about
 // 15,734 a second.
 const (
-	lineRate = 15734
-	// idleLines is how long before the logo: 30 seconds for now, while it
-	// is tried out on a console, and 5 minutes after.
-	idleLines   = 30 * lineRate
+	lineRate    = 15734
+	idleLines   = 30 * lineRate // before the logo
 	shiftLines  = 60 * lineRate // between moves of the console
 	logoLines   = 2 * 263       // between steps of the logo, every other frame
 	tenthLines  = lineRate / 10
@@ -95,17 +94,32 @@ type console struct {
 	logo  logo
 
 	// held keeps the screen as a command left it, such as cb's color
-	// bars, until the host sends a byte, when the console comes back, with
-	// the display set up again (remode).
+	// bars, until the host sends a byte or a button is pressed, when the
+	// console comes back, with the display set up again (remode).
 	held, remode bool
+
+	// buttons is what the controllers held when last looked at, so that a
+	// press is told from a button held down.
+	buttons uint32
 }
 
 var con = console{kept: true, full: true, status: true}
 
 // activity is set by the serial port when a byte goes either way, and
-// received when one comes from the host, and taken by the console when it
-// next looks.
+// received when one comes from the host, or by a press on a controller
+// (pad), and taken by the console when it next looks.
 var activity, received bool
+
+// pad takes the buttons the controllers hold: a button pressed since the
+// last look counts as the host sending a byte, which wakes the console from
+// the logo and ends a hold. A button held down counts once, so a stuck one
+// can't keep the screen awake.
+func (c *console) pad(buttons uint32) {
+	if buttons&^c.buttons != 0 {
+		activity, received = true, true
+	}
+	c.buttons = buttons
+}
 
 // hold keeps the screen as it is until the host sends a byte.
 func (c *console) hold() {

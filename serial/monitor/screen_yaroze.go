@@ -213,6 +213,9 @@ func screenTick() {
 	if con.state == stateRun || con.state == stateRDB {
 		return
 	}
+	// The library reads the controllers every vertical blank, into
+	// buffers PadRead only looks at.
+	con.pad(uint32(yaroze.PadRead()))
 	con.tick(clockRaw())
 	drawConsole()
 }

@@ -36,9 +36,10 @@
 // The screen is a console of what the monitor sends the host, under two
 // status lines: the speed, and what the monitor is doing, with a transfer's
 // progress and how long the last took. It is dim on black and moves a
-// little every minute, and after five minutes with nothing on the cable a
-// logo, PSXSDK over a disc, bounces around the screen in its place, so that a CRT left on the
-// monitor keeps no picture of it (console.go).
+// little every minute, and after 30 seconds with nothing on the cable or
+// the controllers a logo, PSXSDK over a disc, bounces around the screen in
+// its place, so that a CRT left on the monitor keeps no picture of it
+// (console.go).
 package main
 
 import "go.chrisrx.dev/psx/yaroze"

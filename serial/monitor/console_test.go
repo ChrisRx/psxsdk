@@ -191,3 +191,26 @@ func TestLogoPace(t *testing.T) {
 	flip, _ = l.pace(102)
 	assert.Equal(t, false, flip, "once a blank")
 }
+
+func TestConsolePad(t *testing.T) {
+	var c console
+	activity, received = false, false
+	c.pad(0)
+	assert.Equal(t, false, received, "nothing held")
+	c.pad(1 << 14)
+	assert.Equal(t, true, received && activity, "a press")
+	activity, received = false, false
+	c.pad(1 << 14)
+	assert.Equal(t, false, received, "the same button held")
+	c.pad(1<<14 | 1<<6)
+	assert.Equal(t, true, received, "another pressed while it is held")
+	activity, received = false, false
+	c.pad(0)
+	assert.Equal(t, false, received, "a release")
+
+	// A press ends the logo, as a byte from the host does.
+	c.saver = true
+	c.pad(1 << 11)
+	c.tick(1)
+	assert.Equal(t, false, c.saver)
+}
