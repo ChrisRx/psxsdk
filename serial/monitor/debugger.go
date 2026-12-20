@@ -14,6 +14,7 @@ const (
 	hssAck    = 0
 	hssNak    = 1
 	hssOK     = 2
+	hssNG     = 3
 	hssRdReg  = 4
 	hssWrReg  = 5
 	hssRdMem  = 6
@@ -194,15 +195,29 @@ func debugLoop() {
 			if len(data) >= 4 {
 				n = min(getWord(data), hssMax)
 			}
-			for i := range n {
-				sendData[i] = byte(load(addr+i, 1))
+			read := uint32(0)
+			for ; read < n; read++ {
+				b, ok := peek(addr + read)
+				if !ok {
+					break
+				}
+				sendData[read] = b
+			}
+			if read < n {
+				hssFail(addr + read)
+				break
 			}
 			hssPut(hssOK, 0, sendData[:n])
 		case hssWrMem:
-			for i, b := range data {
-				store(addr+uint32(i), 1, uint32(b))
+			written := 0
+			for written < len(data) && poke(addr+uint32(written), data[written]) {
+				written++
 			}
 			flushCache()
+			if written < len(data) {
+				hssFail(addr + uint32(written))
+				break
+			}
 			hssPut(hssOK, 0, nil)
 		case hssQuery:
 			putWord(w[:], dbgSignal)
@@ -230,6 +245,38 @@ func debugLoop() {
 	}
 }
 
+// hssFail answers a request for memory that nothing answered at, at addr:
+// the request failed, with the address for the word that says why. The
+// host asked for what is not there, and the debugger goes on.
+func hssFail(addr uint32) {
+	var w [4]byte
+	putWord(w[:], addr)
+	hssPut(hssNG, 0, w[:])
+}
+
+// peekWord and pokeWord read and write a word a byte at a time, as peek and
+// poke do, and report whether all of it was there.
+func peekWord(addr uint32) (uint32, bool) {
+	var v uint32
+	for i := uint32(0); i < 4; i++ {
+		b, ok := peek(addr + i)
+		if !ok {
+			return 0, false
+		}
+		v |= uint32(b) << (8 * i)
+	}
+	return v, true
+}
+
+func pokeWord(addr, v uint32) bool {
+	for i := uint32(0); i < 4; i++ {
+		if !poke(addr+i, byte(v>>(8*i))) {
+			return false
+		}
+	}
+	return true
+}
+
 func dbgReg(n uint32) uint32 {
 	if n == 0 || n >= uint32(len(dbgRegs)) {
 		return 0
@@ -239,10 +286,16 @@ func dbgReg(n uint32) uint32 {
 
 // plantStep plants breakpoints at the instructions the one at epc can go on
 // to: the next, or for a jump or branch, past its delay slot or where it
-// goes, or both.
+// goes, or both. A program that has jumped to where there is no memory has
+// no instruction to read, and one about to has nowhere to plant: nothing is
+// planted there, and the step ends at the fault the program then takes.
 func plantStep() {
 	pc := dbgRegs[dbgEPC]
-	w := load(pc, 4)
+	w, ok := peekWord(pc)
+	if !ok || pc&3 != 0 {
+		flushCache()
+		return
+	}
 	op, rs := w>>26, w>>21&31
 	target := pc + 4 + uint32(int32(int16(w)))<<2
 	next := [2]uint32{pc + 4}
@@ -258,11 +311,14 @@ func plantStep() {
 		if a == 0 || (i == 1 && a == next[0]) {
 			continue
 		}
+		orig, ok := peekWord(a)
+		if !ok || a&3 != 0 || !pokeWord(a, breakInsn) {
+			continue
+		}
 		stepBreaks[i] = struct {
 			addr, orig uint32
 			set        bool
-		}{a, load(a, 4), true}
-		store(a, 4, breakInsn)
+		}{a, orig, true}
 	}
 	flushCache()
 }

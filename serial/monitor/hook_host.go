@@ -16,6 +16,8 @@ func screenTick()              {}
 func statusTick()              {}
 func resume()                  {}
 func startAddr() uint32        { return 0 }
+func peek(uint32) (byte, bool) { return 0, true }
+func poke(uint32, byte) bool   { return true }
 func installDebugVector()      {}
 func writeBDA(uint32)          {}
 func writeBDAM(uint32)         {}

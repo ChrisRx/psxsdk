@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -165,4 +166,55 @@ func TestMonitorStop(t *testing.T) {
 	assert.NoError(t, d.Continue(ctx))
 	_, err = port.ReadUntil(ctx, "second 3")
 	assert.NoError(t, err, "the program goes on")
+}
+
+// TestMonitorDebuggerNoMemory asks our monitor's debugger for memory at an
+// address nothing answers at, which is a bus error on a console: the
+// request fails, with the address, and the debugger goes on as it was,
+// where the monitor once took the fault for its own. The emulator takes bus
+// errors only while the test has them on, after the boot.
+func TestMonitorDebuggerNoMemory(t *testing.T) {
+	parallel(t)
+	m, _, mon := ourMonitor(t, emutest.AllowFaults())
+	ctx := t.Context()
+	prog, err := serial.OpenProgram(serialProgram(t, "print"))
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	assert.NoError(t, mon.Load(ctx, prog))
+	d, err := mon.RemoteDebugger(ctx)
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	var text bytes.Buffer
+	d.Output = &text
+
+	const nothing = 0x0c000000
+	assert.Equal(t, false, m.Bus.Mapped(nothing))
+	m.SetBusErrors(true)
+	_, err = d.ReadMemory(ctx, nothing, 4)
+	assert.Equal(t, true, err != nil && strings.Contains(err.Error(), "0c000000"), "%v", err)
+	err = d.WriteMemory(ctx, nothing+0x10, []byte{1, 2, 3, 4})
+	assert.Equal(t, true, err != nil && strings.Contains(err.Error(), "0c000010"), "%v", err)
+	// A read that runs off the end of RAM and its mirrors fails where the
+	// memory ends.
+	end := uint32(0x80200000)
+	for m.Bus.Mapped(end) {
+		end += 0x200000
+	}
+	_, err = d.ReadMemory(ctx, end-4, 8)
+	assert.Equal(t, true, err != nil && strings.Contains(err.Error(), fmt.Sprintf("%08x", end)), "%v", err)
+
+	// The debugger is as it was: it reads what is there, and the program
+	// runs from it.
+	b, err := d.ReadMemory(ctx, prog.PC, 4)
+	assert.NoError(t, err)
+	assert.Equal(t, prog.Segments[0].Data[:4], b)
+	sp, err := d.ReadRegister(ctx, 29)
+	assert.NoError(t, err)
+	assert.Equal(t, prog.SP, sp)
+	m.SetBusErrors(false)
+	assert.NoError(t, d.WriteRegister(ctx, serial.HSSRegEPC, prog.PC))
+	assert.NoError(t, d.Continue(ctx))
+	waitText(t, d, &text, "second 2")
 }

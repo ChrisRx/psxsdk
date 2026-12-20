@@ -4,9 +4,9 @@ package main
 // kernel hook's dispatch, the thunks it calls the kernel through, and the
 // debugger's exception handler and resume code.
 const (
-	zero, v0, a0, t0, t1, t2 = 0, 2, 4, 8, 9, 10
-	k0, k1, sp               = 26, 27, 29
-	nop                      = 0
+	zero, v0, a0, a1, t0, t1, t2 = 0, 2, 4, 5, 8, 9, 10
+	k0, k1, sp, ra               = 26, 27, 29, 31
+	nop                          = 0
 )
 
 // The coprocessor 0 registers the debugger saves.
@@ -26,6 +26,9 @@ func andi(rt, rs, imm uint32) uint32        { return 12<<26 | rs<<21 | rt<<16 | 
 func lw(rt, base uint32, off int32) uint32  { return 0x23<<26 | base<<21 | rt<<16 | uint32(off)&0xffff }
 func lbu(rt, base uint32, off int32) uint32 { return 0x24<<26 | base<<21 | rt<<16 | uint32(off)&0xffff }
 func sw(rt, base uint32, off int32) uint32  { return 0x2b<<26 | base<<21 | rt<<16 | uint32(off)&0xffff }
+func sb(rt, base uint32, off int32) uint32  { return 0x28<<26 | base<<21 | rt<<16 | uint32(off)&0xffff }
+func sltiu(rt, rs, imm uint32) uint32       { return 11<<26 | rs<<21 | rt<<16 | imm&0xffff }
+func subu(rd, rs, rt uint32) uint32         { return rs<<21 | rt<<16 | rd<<11 | 0x23 }
 func addu(rd, rs, rt uint32) uint32         { return rs<<21 | rt<<16 | rd<<11 | 0x21 }
 func and(rd, rs, rt uint32) uint32          { return rs<<21 | rt<<16 | rd<<11 | 0x24 }
 func mfhi(rd uint32) uint32                 { return rd<<11 | 0x10 }
