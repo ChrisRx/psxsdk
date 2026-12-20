@@ -28,6 +28,10 @@ const (
 	// it stops for in the data, or clears it, for none. Sony's monitor
 	// answers it as one it doesn't know.
 	hssWatch = 32
+
+	// hssProf is the clean monitor's own too: it works the sampling
+	// profiler (prof.go), as its address says.
+	hssProf = 33
 )
 
 // What hssWatch's data says the breakpoint stops for.
@@ -170,15 +174,19 @@ func debugLoop() {
 			putWord(w[:], dbgSignal)
 			hssPut(hssOK, 0, w[:])
 		case hssCont:
+			profResume()
 			resume()
 		case hssStep:
 			plantStep()
+			profResume()
 			resume()
 		case hssWatch:
 			if len(data) >= 8 {
 				setDataBreak(addr, getWord(data), getWord(data[4:]))
 			}
 			hssPut(hssOK, 0, nil)
+		case hssProf:
+			profRequest(addr, data)
 		case hssAck, hssNak:
 		default:
 			hssPut(hssUnimp, 0, nil)

@@ -267,6 +267,7 @@ tasks:
       - .build/serial/exit.elf
       - .build/serial/crash.elf
       - .build/serial/hwprobe.elf
+      - .build/serial/profile.elf
       - .build/serial/monitor.elf
       - .build/monitor/monitor.cue
     cmds:
@@ -277,6 +278,9 @@ tasks:
       - go run ./cmd/yaroze build --libps resident --opt=2 -o .build/serial/exit.elf ./tests/testdata/serial/exit
       - go run ./cmd/yaroze build --libps resident --opt=2 -o .build/serial/crash.elf ./tests/testdata/serial/crash
       - go run ./cmd/yaroze build --libps resident --opt=2 -o .build/serial/hwprobe.elf ./tests/testdata/serial/hwprobe
+      # The profiler's program, with its lines, and its stack below the
+      # memory a profile's counts take, as yaroze profile links one.
+      - go run ./cmd/yaroze build --libps resident --opt=2 --debug --target tests/testdata/serial/profile/target.json -o .build/serial/profile.elf ./tests/testdata/serial/profile
       - go run ./cmd/yaroze build --opt=2 --target serial/monitor/target.json -o .build/serial/monitor.elf ./serial/monitor
 
   # The program the debugger tests run under GDB (tests/gdb_test.go), built

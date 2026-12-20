@@ -1,0 +1,4 @@
+{
+	"inherits": ["playstation"],
+	"ldflags": ["--defsym=__stack_top=0x801dff00"]
+}

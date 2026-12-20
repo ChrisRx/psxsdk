@@ -57,7 +57,7 @@ A build that stops with "GsSetWorkBase keeps outpacketp, so the variable passed 
 
 ## It is slow
 
-`psxemu --profile` shows where a frame's time goes. Ranging over a large array by value copies it each time the loop runs, so range over a pointer to it. Floating point is emulated, so the arithmetic is fixed point. `--polygons` counts what the GPU drew each frame. `Screen.Interval` of 2 halves the frame rate evenly when a frame cannot fit.
+`psxemu --profile` shows where a frame's time goes in the emulator, and [`yaroze profile`](../tools/yaroze.md#profiling) on a console, where it also says whether the frame is waiting for the GPU. Ranging over a large array by value copies it each time the loop runs, so range over a pointer to it. Floating point is emulated, so the arithmetic is fixed point. `--polygons` counts what the GPU drew each frame. `Screen.Interval` of 2 halves the frame rate evenly when a frame cannot fit.
 
 ## No sound
 

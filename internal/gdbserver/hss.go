@@ -78,6 +78,10 @@ type HSS struct {
 	returned  bool
 	interrupt atomic.Bool
 
+	// features are what the clean monitor said it has beyond Sony's, if
+	// StartAuto asked it.
+	features []string
+
 	// watch is the watchpoint the clean monitor's data breakpoint keeps,
 	// if there is one: the CPU has the one.
 	watch *watchpoint
@@ -116,14 +120,14 @@ func StartHSS(ctx context.Context, port *serial.Port, prog *serial.Program, opts
 			return nil, err
 		}
 		if !slices.Contains(features, "stop") && opts.TakeOver != nil && prog != nil {
-			if mon, err = takeOver(ctx, port, mon, opts); err != nil {
+			if mon, features, err = takeOver(ctx, port, mon, opts); err != nil {
 				return nil, err
 			}
-			features = []string{"stop"}
 		}
 		if slices.Contains(features, "stop") && prog != nil {
 			start = StartGo
 		}
+		h.features = features
 	}
 	if prog != nil {
 		if err := mon.Load(ctx, prog); err != nil {
@@ -178,8 +182,9 @@ func StartHSS(ctx context.Context, port *serial.Port, prog *serial.Program, opts
 }
 
 // takeOver puts the clean monitor in place of Sony's, at its prompt on
-// the other end of port, and returns the clean one once it is at its own.
-func takeOver(ctx context.Context, port *serial.Port, mon *serial.Monitor, opts HSSOptions) (*serial.Monitor, error) {
+// the other end of port, and returns the clean one once it is at its own,
+// with what it says it has.
+func takeOver(ctx context.Context, port *serial.Port, mon *serial.Monitor, opts HSSOptions) (*serial.Monitor, []string, error) {
 	if opts.Log != nil {
 		size := 0
 		for _, seg := range opts.TakeOver.Segments {
@@ -188,29 +193,30 @@ func takeOver(ctx context.Context, port *serial.Port, mon *serial.Monitor, opts 
 		fmt.Fprintf(opts.Log, "yaroze: the monitor is Sony's, which cannot stop a running program: uploading the clean monitor in its place, %d KB (--take-over=false keeps Sony's)\n", size/1024)
 	}
 	if err := mon.Load(ctx, opts.TakeOver); err != nil {
-		return nil, fmt.Errorf("uploading the clean monitor: %w", err)
+		return nil, nil, fmt.Errorf("uploading the clean monitor: %w", err)
 	}
 	if err := mon.Run(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	timeout := port.Timeout
 	port.Timeout = takeOverTimeout
 	defer func() { port.Timeout = timeout }()
 	// The clean monitor greets the host as it starts, as Sony's does.
 	if _, err := port.ReadUntil(ctx, "Communication baud rate"); err != nil {
-		return nil, fmt.Errorf("the clean monitor did not start: %w", err)
+		return nil, nil, fmt.Errorf("the clean monitor did not start: %w", err)
 	}
 	mon, err := serial.NewMonitor(ctx, port)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if _, err := mon.Command(ctx, ""); err != nil {
-		return nil, fmt.Errorf("the clean monitor does not answer: %w", err)
+		return nil, nil, fmt.Errorf("the clean monitor does not answer: %w", err)
 	}
-	if _, ok, err := mon.Clean(ctx); err != nil || !ok {
-		return nil, fmt.Errorf("the monitor that started is not the clean one (%v)", err)
+	features, ok, err := mon.Clean(ctx)
+	if err != nil || !ok {
+		return nil, nil, fmt.Errorf("the monitor that started is not the clean one (%v)", err)
 	}
-	return mon, nil
+	return mon, features, nil
 }
 
 // Where the clean monitor starts again when a program returns to it: its
@@ -243,12 +249,20 @@ func (h *HSS) Kill(ctx context.Context) error {
 	return nil
 }
 
+// Debugger returns the remote debugger the program is stopped in, for what
+// it has beyond a Target, such as the clean monitor's profiler.
+func (h *HSS) Debugger() *serial.Debugger { return h.d }
+
 // Returned reports whether Kill sent the console back to the monitor.
 func (h *HSS) Returned() bool { return h.returned }
 
 // Stoppable reports whether Interrupt stops the program: whether the
 // clean monitor's go command started it.
 func (h *HSS) Stoppable() bool { return h.stoppable }
+
+// Has reports whether the clean monitor said it has a feature, such as
+// "prof", its profiler, when StartAuto asked it what it has.
+func (h *HSS) Has(feature string) bool { return slices.Contains(h.features, feature) }
 
 func (h *HSS) SetOutput(w io.Writer) {
 	// Under rdb the program's text comes in SEND packets, and under go as
