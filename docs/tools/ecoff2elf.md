@@ -17,7 +17,7 @@ It exists because current debuggers cannot read the ECOFF's own symbols. GCC 2.9
 The ELF has:
 
 - each section of the program, at its address, with the same contents;
-- a symbol table, with each function's size and each static's, and the resident library's entry points as functions in a section of their own, so that `break VSync` works;
+- a symbol table, with each function's size and each static's, and the resident library's entry points as absolute names, as a linker leaves them: `yaroze debug` adds the library's functions when the library in memory is the clean one;
 - a DWARF compile unit for each source file, with a function for each procedure and the source lines GCC recorded;
 - for a file compiled with `-g`, its types, its global and static variables, and each function's result, parameters and locals, in the blocks they belong to, so that `print`, `ptype`, `info locals` and `info args` work;
 - frame information from each function's prologue and epilogue, so that a debugger unwinds through functions with no lines, such as those of a file built without `-g`, and stops at the program's entry point.

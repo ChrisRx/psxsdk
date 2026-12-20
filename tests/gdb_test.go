@@ -360,9 +360,29 @@ func TestGDBMonitor(t *testing.T) {
 		t.FailNow()
 	}
 	addr := serveGDB(t, h)
-	out := runGDB(t, path, addr, append(gdbScript, gdbInterrupt...), "debug: second 2")
+	// The ELF with the clean library's functions, as yaroze debug gives
+	// GDB over the clean image, for a backtrace from inside the library.
+	data, err := os.ReadFile(path)
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	funcs, err := link.LibraryFuncs()
+	if !assert.NoError(t, err) || len(funcs) == 0 {
+		t.FailNow()
+	}
+	fs := make([]ecoffelf.Func, len(funcs))
+	for i, f := range funcs {
+		fs[i] = ecoffelf.Func{Name: f.Name, Addr: f.Addr, Size: f.Size}
+	}
+	withLib, err := ecoffelf.LibrarySymbols(data, fs)
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	elfPath := filepath.Join(t.TempDir(), "steps-resident.elf")
+	assert.NoError(t, os.WriteFile(elfPath, withLib, 0o644))
+	out := runGDB(t, elfPath, addr, append(gdbScript, gdbInterrupt...), "debug: second 2")
 	t.Log(out)
-	inOrder(t, out, append(gdbWant, gdbInterruptWant...))
+	inOrder(t, out, append(append(gdbWant, gdbInterruptWant...), "libps_vsync_wait (", "in main.main ()"))
 }
 
 // TestGDBMonitorQuit quits GDB with the program stopped under the clean

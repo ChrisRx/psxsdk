@@ -93,36 +93,10 @@ func Convert(f *ecoff.File) ([]byte, error) {
 		return nil, err
 	}
 
-	// The resident library's entry points: absolute symbols in its range,
-	// which become functions in a section covering it, each as long as the
-	// gap to the next.
-	var resident []*ecoff.ExternalSymbol
-	for _, s := range f.ExternalSymbols {
-		if ecoff.StorageClass(s.StorageClass) == ecoff.SC_ABS && s.Value >= residentStart && s.Value < residentEnd {
-			resident = append(resident, s)
-		}
-	}
-	slices.SortFunc(resident, func(a, b *ecoff.ExternalSymbol) int { return cmp.Compare(a.Value, b.Value) })
-	if len(resident) > 0 {
-		lo := resident[0].Value
-		libps := out.add(&section{name: ".libps", typ: elf.SHT_NOBITS, flags: elf.SHF_ALLOC | elf.SHF_EXECINSTR, addr: lo, size: residentEnd - lo, align: 4})
-		for i, s := range resident {
-			end := uint32(residentEnd)
-			if i+1 < len(resident) {
-				end = resident[i+1].Value
-			}
-			if end == s.Value {
-				// Two names for one entry point: both get the size.
-				for j := i + 1; j < len(resident) && resident[j].Value == s.Value; j++ {
-					end = residentEnd
-					if j+1 < len(resident) {
-						end = resident[j+1].Value
-					}
-				}
-			}
-			out.symbols = append(out.symbols, symbol{name: s.Name, value: s.Value, size: end - s.Value, typ: elf.STT_FUNC, bind: elf.STB_GLOBAL, section: libps})
-		}
-	}
+	// The resident library's entry points stay absolute symbols, as the
+	// linker leaves them in a program built over the library today: which
+	// library is under the program is the debugger's to say, and only the
+	// clean one's functions are named (LibrarySymbols).
 
 	// The program's own symbols. Functions take their sizes from their
 	// procedures; anything else in a section, from the next symbol.
@@ -179,8 +153,6 @@ func Convert(f *ecoff.File) ([]byte, error) {
 	for _, s := range f.ExternalSymbols {
 		sc := ecoff.StorageClass(s.StorageClass)
 		switch {
-		case sc == ecoff.SC_ABS && s.Value >= residentStart && s.Value < residentEnd:
-			// Done above.
 		case sc == ecoff.SC_ABS:
 			out.symbols = append(out.symbols, symbol{name: s.Name, value: s.Value, typ: elf.STT_NOTYPE, bind: elf.STB_GLOBAL, section: int(elf.SHN_ABS)})
 		case sc == ecoff.SC_TEXT:

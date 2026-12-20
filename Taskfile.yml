@@ -691,6 +691,8 @@ tasks:
     cmds:
       - internal/libps/image/make.sh
       - gzip -9 -n -c .build/cleanimage/libps.exe > link/libps.exe.gz
+      # Its functions, for a debugger over it (link.LibraryFuncs).
+      - go run ./internal/libps/image/funcs .build/cleanimage/image.elf .build/cleanimage/libps.exe | gzip -9 -n > link/libps.funcs.gz
 
   # Refreshes the compiler yaroze has built in, and builds yaroze onto
   # .build/yaroze: the compiler from the compiler task, and a sysroot of its
