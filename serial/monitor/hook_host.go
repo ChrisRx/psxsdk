@@ -10,6 +10,7 @@ func run(pc, gp, sp uint32)    {}
 func installHook()             {}
 func installVector()           {}
 func setWatching(uint32)       {}
+func isWatching() bool         { return false }
 func showScreen()              {}
 func screenTick()              {}
 func statusTick()              {}

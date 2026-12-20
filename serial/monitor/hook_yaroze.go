@@ -164,9 +164,11 @@ func savedRegs(f func(r uint32)) {
 // not under the debugger, whose host has its own use for those bytes.
 var watching uint32
 
-// setWatching sets watching. The handler alone reads it, in code the compiler
+// setWatching sets watching. The handler reads it in code the compiler
 // can't see, so the write has to be volatile to stay.
 func setWatching(on uint32) { volatile.StoreUint32(&watching, on) }
+
+func isWatching() bool { return volatile.LoadUint32(&watching) != 0 }
 
 // installVector puts the debugger between the program and the kernel's
 // exception handler, as installHook does for its output: the vector at 80h
