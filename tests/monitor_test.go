@@ -509,9 +509,9 @@ func TestMonitorClean(t *testing.T) {
 			assert.Equal(t, []string(nil), features)
 			return
 		}
-		assert.Equal(t, "clean monitor 1 stop\r\n", reply)
+		assert.Equal(t, "clean monitor 1 stop prof\r\n", reply)
 		assert.Equal(t, true, ok)
-		assert.Equal(t, []string{"stop"}, features)
+		assert.Equal(t, []string{"stop", "prof"}, features)
 	})
 }
 

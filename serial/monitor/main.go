@@ -17,8 +17,8 @@
 // cls; rdb, the remote debugger, in the HSS protocol of the Net Yaroze's
 // gdb, written from that gdb's source; and clean, in no help, which tells
 // a host this monitor from Sony's, which answers it with ?. The remote
-// debugger has a packet of its own beyond that gdb's, which sets the CPU's
-// data breakpoint.
+// debugger has two packets of its own beyond that gdb's: one sets the CPU's
+// data breakpoint, and one works a sampling profiler (prof.go).
 //
 // It lives where the boot disc's monitor does, between the resident library
 // and the program, at 80068000, which target.json links it at, with its
@@ -68,6 +68,7 @@ func main() {
 		savedBaud = cardBaud()
 	}
 	line.open(savedBaud)
+	profEnd()
 	installHook()
 	con.restarted()
 	line.puts("\r\nConnected CIP ver2.0\r\nCommunication baud rate ")

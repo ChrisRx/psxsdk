@@ -122,6 +122,19 @@ summarize them:
   the clean library a debugger is fine: `yaroze debug` gives it the clean
   image's functions only when that image is the one in memory
   (`link.LibraryFuncs`), and never names anything in Sony's.
+- A profiler on a program running over Sony's library: `yaroze profile` on
+  a console under the boot disc's library, or in the emulator with Sony's
+  image in memory (`TestMonitorProfileTakeOver`, which needs Sony's BIOS and
+  the boot disc). Its report is a profile of the reference: it says where
+  the time goes inside Sony's library, reads the library's instructions
+  around those places to find where its functions start and end, and says
+  which of them call which (`internal/prof/scan.go`). The same goes for a
+  report someone else made that way, and for notes taken from one. Over the
+  clean library a profile is fine: its functions come from the clean image's
+  own table, and nothing is read from memory. The scan itself is written
+  from the CPU's instruction set alone, and tested on the clean image and on
+  programs of our own: keep it so, and never tune it by looking at what it
+  finds in Sony's.
 
 If a question can only be answered by looking at one of these, stop and
 ask the spec side for a spec of the behavior instead.

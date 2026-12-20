@@ -44,8 +44,9 @@ var regLabels = [numRegs]string{
 
 // cleanReply is the clean command's answer: the monitor, the version of
 // what follows, and what it has beyond Sony's monitor. stop is a Control-B
-// stopping a program go started, for the remote debugger.
-const cleanReply = "clean monitor 1 stop\r\n"
+// stopping a program go started, for the remote debugger, and prof the
+// sampling profiler (prof.go).
+const cleanReply = "clean monitor 1 stop prof\r\n"
 
 // defaultStack is where go points a program's stack if nothing has set sp.
 const defaultStack = 0x801ffff0

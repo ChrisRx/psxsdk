@@ -106,6 +106,14 @@ func (a *asm) jump(addr uint32) {
 	a.emit(lui(t0, (addr+0x8000)>>16), addiu(t0, t0, int32(int16(addr))), jr(t0), nop)
 }
 
+// la emits the two instructions that load an address into r.
+//
+//go:noinline
+func (a *asm) la(r, addr uint32) {
+	a.emit(lui(r, (addr+0x8000)>>16), addiu(r, r, int32(int16(addr))))
+}
+
+//go:noinline
 func (a *asm) resolve() {
 	for i := range a.nf {
 		f := &a.fixups[i]
@@ -167,7 +175,7 @@ func installHook() {
 // the kernel's exception vector at, and resumeCode the code that starts
 // the stopped program again. Both are in .data, as dispatch is.
 var (
-	vector     = [96]uint32{1}
+	vector     = [256]uint32{1}
 	resumeCode = [64]uint32{1}
 )
 
@@ -207,6 +215,13 @@ func isWatching() bool { return volatile.LoadUint32(&watching) != 0 }
 // kernel. Any other byte is dropped. Anything else, a break or a fault, stops
 // the program: its registers are saved in dbgRegs, and debugStopped runs on
 // dbgStack.
+//
+// While the profiler samples (prof.go), root counter 2's interrupt is its
+// own: the program's registers are saved in profRegs, profSample counts
+// where it was, on profStack, and the program goes on from there, by the
+// handler's own rfe, with the kernel never seeing the interrupt. If
+// profSample finds more to do, the handler goes on as for any interrupt,
+// with the registers as they were.
 func installVector() {
 	stub := (*[4]uint32)(yaroze.Pointer(0x80))
 	to := uint32(uintptr(unsafe.Pointer(&vector)))
@@ -228,16 +243,46 @@ func installVector() {
 		a.emit(lui(sp, (top+0x8000)>>16), addiu(sp, sp, int32(int16(top))))
 		a.jump(funcAddr(debugStopped))
 		a.label("interrupt")
+		state := uint32(uintptr(unsafe.Pointer(&sampling)))
+		a.emit(lui(k1, (state+0x8000)>>16), lw(k1, k1, int32(int16(state))), addiu(k0, zero, samplingOn))
+		a.branch(bne, k1, k0, "watch")
+		a.emit(lui(k1, 0x1f80), lw(k0, k1, 0x1070), lw(k1, k1, 0x1074), nop, and(k0, k0, k1), andi(k0, k0, irqTimer2))
+		a.branch(beq, k0, zero, "watch")
+		saved := uint32(uintptr(unsafe.Pointer(&profRegs)))
+		// The counter first, which says how late the sample is.
+		a.emit(lui(k1, 0x1f80), lw(k1, k1, 0x1120))
+		a.la(k0, saved)
+		a.emit(sw(k1, k0, 4*profLate))
+		savedRegs(func(r uint32) { a.emit(sw(r, k0, int32(4*r))) })
+		a.emit(mfhi(k1), sw(k1, k0, 4*dbgHI), mflo(k1), sw(k1, k0, 4*dbgLO))
+		a.emit(mfc0(k1, cop0EPC), nop, sw(k1, k0, 4*dbgEPC))
+		a.la(sp, uint32(uintptr(unsafe.Pointer(&profStack)))+uint32(len(profStack))*4-16)
+		a.la(t0, funcAddr(profSample))
+		a.emit(jalr(t0), nop)
+		// What profSample returned is kept in k1 while the registers are
+		// loaded back, v0 among them.
+		a.emit(addu(k1, v0, zero))
+		a.la(k0, saved)
+		a.emit(lw(t0, k0, 4*dbgHI), nop, mthi(t0), lw(t0, k0, 4*dbgLO), nop, mtlo(t0))
+		savedRegs(func(r uint32) { a.emit(lw(r, k0, int32(4*r))) })
+		a.branch(bne, k1, zero, "watch")
+		a.emit(lw(k0, k0, 4*dbgEPC), nop, jr(k0), rfe)
+		a.label("watch")
 		on := uint32(uintptr(unsafe.Pointer(&watching)))
 		a.emit(lui(k1, (on+0x8000)>>16), lw(k1, k1, int32(int16(on))), nop)
-		a.branch(beq, k1, zero, "kernel")
+		a.branch(beq, k1, zero, "handled")
 		a.emit(lui(k1, 0x1f80), lw(k0, k1, 0x1054), nop, andi(k0, k0, statRXReady))
-		a.branch(beq, k0, zero, "kernel")
+		a.branch(beq, k0, zero, "handled")
 		a.emit(lbu(k0, k1, 0x1050), nop, addiu(k1, zero, 2))
 		a.branch(beq, k0, k1, "stop")
 		a.emit(addiu(k1, zero, 3))
-		a.branch(bne, k0, k1, "kernel")
+		a.branch(bne, k0, k1, "handled")
 		a.emit(lui(k0, 0xbfc0), jr(k0), nop)
+		// An interrupt the kernel takes is marked for the profiler, with
+		// the mark's own address for a value that is not 0.
+		a.label("handled")
+		mark := uint32(uintptr(unsafe.Pointer(&profHandled)))
+		a.emit(lui(k1, (mark+0x8000)>>16), sw(k1, k1, int32(int16(mark))))
 		a.label("kernel")
 		for i := range stub {
 			a.emit(volatile.LoadUint32(&stub[i]))

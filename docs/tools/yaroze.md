@@ -12,6 +12,7 @@ yaroze disc ./mygame       # mygame.bin and mygame.cue
 yaroze run ./mygame        # the disc, played in a window
 yaroze run mygame.cue      # a disc as it is, played in a window, or a .zip of one
 yaroze debug ./mygame      # the program stopped at its start, for GDB
+yaroze profile --port /dev/ttyUSB0 ./mygame   # where its time goes, on a console
 ```
 
 A build runs the steps that are tools of their own here. TinyGo compiles the package for its `playstation` target, with what makes the program a Net Yaroze's laid over it and the library linked in (see [the target](../architecture/compiler.md#the-target)). The trap instructions LLVM leaves in that an R3000A cannot run are replaced with nops, as [`mips1fix`](mips1fix.md) does. The ELF becomes a PSX-EXE as it is, as [`elf2exe`](elf2exe.md) does. With `--libps resident` the program calls the resident library at its addresses and is combined with that library's image instead, as [`eco2exe`](eco2exe.md) does. For a disc, the executable goes on as `MAIN.EXE` with a `SYSTEM.CNF` naming it, together with the files the program registers with package [`disc`](../guide/writing-programs.md), as [`mkdisc`](mkdisc.md) does. Only the first step is outside `yaroze`.
@@ -39,6 +40,7 @@ or on its own with `go install go.chrisrx.dev/psx/cmd/yaroze@latest`.
 - **`yaroze disc [package]`** writes the disc image, a `.bin` with its `.cue` beside it, or with `-o mygame.zip` the two in [one file](mkdisc.md#one-file). `--elf` keeps the ELF too, `--file DISC=HOST` places more files, `--audio` adds CD audio tracks, and `-v` lists what went where.
 - **`yaroze run [package | project | executable | disc.cue | disc.zip]`** builds the disc in a temporary directory and plays it in [a window](#the-window), booting the OpenBIOS built in. Given a cue sheet or a `.zip` holding one, it plays that disc as it is, with nothing built. It also runs a Net Yaroze program built already, as people handed them around: a directory or a `.zip` with no cue sheet, such as one from the showcase, holding the executable, its data and the `auto` file that told siocons what to load where. `yaroze run gasgar.zip` runs the program the `auto` file loads, with the Net Yaroze library laid under it and the files its `dload` lines name put in memory, from a disc holding the directory, for a program that reads its files from the CD. `--auto` names the `auto` file when there are several, as a path inside, or names one to run directly; with no `auto` file a lone executable is run. Given an executable, `yaroze run MAIN` takes its files from an `auto` file beside it that loads it. `--exe prog.exe` runs an executable instead, a PSX-EXE, an ECOFF or an ELF, loaded when the BIOS reaches its shell as `psxemu --exe` does, with `--load file@addr` putting files in memory beside it as siocons' `local dload` did; an ECOFF or an ELF gets the library laid under it, as `eco2exe` does. With a directory or a `.zip`, `--exe` names the program inside to run. With `--hot`, the program is built to take patches, and each save of the package's Go files while it runs builds one and loads it into the running program between frames: the main package's functions are replaced and its variables keep their values, so a change to the frame loop shows in about a second without the boot. A changed constant comes with the functions, and a variable the program has never written takes a changed initial value, while one it has written, a score say, keeps its state. A change that a patch cannot carry, to a variable's type or size, to a type's layout or to another package, is reported on standard error, and the program has to be started again.
 - **`yaroze debug [package | program | disc.cue]`**, or `dbg`, runs a program stopped at its first instruction and debugs it, in the emulator or on a console over the serial cable: a Go program with Delve, built in, and any program with GDB. [Debugging](#debugging) has the details.
+- **`yaroze profile --port DEVICE [package | program]`**, or `prof`, runs a program on a console and says where its time goes: to the program, to geometry, to the library, to waiting for the GPU or the vertical blank, and then function by function. [Profiling](#profiling) has the details.
 - **`yaroze patch --base prog.elf [package]`** builds such a patch by hand, for the program whose ELF `--base` names, built with `--hot` and kept with `--elf`, linked at `--at` inside the program's region, which an emulator loads with the `hot` package. It is what `run --hot` does on each save.
 - **`yaroze generate`**, or `gen`, is [`discgen`](discgen.md), and **`yaroze iso`** is [`mkdisc`](mkdisc.md) with every flag, for a disc laid out by hand.
 - **`yaroze tim`**, **`tmd`**, **`vag`**, **`vab`**, **`seq`**, **`scene`** and **`archive`** (or `arc`) are the converters [`png2tim`](png2tim.md), [`obj2tmd`](obj2tmd.md), [`wav2vag`](wav2vag.md), [`mkvab`](mkvab.md), [`smf2seq`](smf2seq.md), [`mkscene`](mkscene.md) and [`mkarc`](mkarc.md), with the same flags.
@@ -162,6 +164,95 @@ When the debugger that `yaroze debug` runs quits or kills the program, a program
 A breakpoint here is a `break` instruction written over the program while it runs, and taken out again when it stops. A watchpoint is the CPU's own data breakpoint, which the clean monitor sets for a program its `go` started: there is one, which covers 1, 2, 4 or more bytes as long as the size is a power of two and the address a multiple of it, and stops the program before the access. GDB watches anything else itself, by stepping, which is slow over the cable, and so does it under Sony's monitor, which has no way to set the CPU's. A step is the monitor's, which runs a jump or a branch together with its delay slot. Memory outside RAM, the scratchpad, the I/O ports and the BIOS is refused, since reading it would be a bus error in the monitor itself.
 
 A program built over the library has only the library's names in its ELF. When the library in memory is the clean one built into yaroze, as in the emulator or on a console that booted the clean monitor's disc, yaroze gives the debugger a copy of the ELF with the library's functions for the session, so that it breaks on them by name and a backtrace from inside the library reaches the program. Over another library, such as the boot disc's, a backtrace from inside it stops there.
+
+## Profiling
+
+`yaroze profile` runs a program on a console, at the other end of the serial cable, and says where its time went. It answers what to change when a scene is slow: the program's own code, its geometry, or what it gives the GPU to draw.
+
+```console
+$ yaroze profile --port /dev/ttyUSB0 ./mygame
+yaroze: uploading to /dev/ttyUSB0 at 115200 bps
+yaroze: sampling every 33760 cycles: Enter reports and starts again, Control-C reports and ends
+
+4009 samples in 4.0 seconds, one every 33760 cycles (NTSC: 566205 cycles a frame)
+
+share   cycles  the time went to
+ 29.2%   165102  the program
+ 17.5%    99146  geometry: code with GTE instructions
+  1.3%     7344  the library
+ 20.8%   117506  waiting for the GPU
+ 28.7%   162418  waiting for the vertical blank
+  2.5%    13982  interrupt handlers
+  0.1%      706  the monitor, printing down the cable
+
+The GPU was busy at 67.3% of the samples.
+Interrupts were off at 0.0% of the samples outside the handlers, which are counted where they
+came back on. The longest wait for a sample was 21600 cycles.
+
+share   cycles  function
+ 27.4%   155180  libps_wait_blanks
+ 26.9%   152250  main.work
+ 20.8%   117506  libps.drainRest
+ 17.8%   100841  main.transform
+  1.2%     6815  GsClearOt
+
+share   cycles  place
+ 17.5%    98863  main.work+0x18  main.go:19
+ 17.0%    96039  libps.drainRest+0xdc
+ 15.1%    85446  main.transform+0x38  gte_yaroze.go:121
+
+share   cycles  in the library, under the program's call to
+ 28.7%   162418  VSync
+ 20.8%   117506  DrawSync
+  0.8%     4378  GsSwapDispBuff
+```
+
+The clean monitor samples the program while it runs. Root counter 2 interrupts it about a thousand times a second, and at each interrupt the monitor counts where the program was and whether the GPU was busy. A place's share of the samples is its share of the time. The second column is that share of a frame, in CPU cycles, which is the unit [`psxemu --profile`](psxemu.md#driving-a-program) reports in, so a profile from a console can be compared with one from the emulator. A sample costs the program about 1,000 cycles on a console, 3% of its speed at the usual rate, and one in the library some 300 more, for finding the call it is under. The report says what the sampler counted for itself.
+
+The first table is what the program was doing:
+
+| Line | The samples it counts |
+| --- | --- |
+| the program | The program's own code. |
+| geometry | Code within four instructions of one of the GTE's, in the program or the library. |
+| the library | The rest of the library. |
+| waiting for the GPU | The library's time under the program's call to `DrawSync`, and the clean library's waits inside its drawing calls. The GPU had not finished what it was given. |
+| waiting for the vertical blank | The library's time under the program's call to `VSync`. This is the time the frame had to spare. |
+| interrupt handlers | A vertical blank's callback, the library's sound, and the kernel's own handling of an interrupt. |
+| the kernel and the BIOS | The kernel's functions that the program or the library called. |
+| the monitor | The monitor sending what the program prints down the cable. |
+
+A scene that spends its time waiting for the GPU is drawing too much: fewer or smaller polygons help, and faster code does not. A scene with no time waiting for the GPU or the vertical blank is short of CPU time, and the function list says where. The line under the table says how much of the time the GPU was drawing or being sent an ordering table, whatever the CPU was doing meanwhile.
+
+The functions are the program's, from its ELF, and the library's. The places are the buckets of four instructions with the most samples, each with its source line where the ELF has line tables, for finding the loop inside a function.
+
+The last table is the library's time again, by the function the program called. The function list counts a sample to the routine the CPU was in, which may be one the library keeps to itself and several of its functions use. This table counts it to the call the program made, so it says which of the program's calls into the library cost the time. At each sample in the library the monitor looks for that call: in the return address register, for a routine the program called directly, and otherwise up the stack for the first address that is just after a call in the program's code. "no call found" is the samples where neither had one.
+
+While the program runs:
+
+- **Enter** prints a report of the time since the last one and starts counting again. Press it when a slow scene starts and again when it ends, and the second report is that scene's alone.
+- **Control-C** prints a last report and sends the console back to the monitor's prompt. Two within half a second end `yaroze profile` at once.
+- `--for 30s` prints the last report after that long.
+
+`--rate` sets the samples a second, from 65 to 8000. More samples make a short report steadier and cost the program more.
+
+What it is given says what it profiles:
+
+- **A package**, the current directory's if nothing is given, is built over the library the console has in memory, with its line tables, and the ELF is written to the package's name with `.elf`, or to the file `--elf` names.
+- **A program built already**, an ELF or an ECOFF. Its functions are named from its symbols. For a PSX-EXE, `--elf` names the ELF it was made from. Without one the report has addresses in place of names.
+
+The port's flags are `yaroze debug`'s: `--port DEVICE[,BAUD]`, `-B`, `--raise-baud` and `--take-over`. The profiler is the clean monitor's, so under the Net Yaroze boot disc's monitor yaroze uploads the clean one in its place first, as it does to debug. A clean monitor from before the profiler is refused: reset the console, so that yaroze uploads the one it has built in.
+
+The counts are kept in the top 128K of the console's memory, from `801E0000`, so a profiled program has its stack below that. A package is linked that way. A program built already is started with its stack pointer there, which changes nothing for one that sets its own stack or keeps something at the top of memory. A Go program linked with its stack at the top is refused.
+
+A profile is of where the program is when an interrupt can reach it, which has these limits:
+
+- **Interrupts off.** A sample due while interrupts are off is taken when they come back on, and counted there. The report says how often that happened. A sample due while an interrupt's handlers ran is counted as the handlers'.
+- **A sample is an instruction or two late.** A function of a few instructions that a loop calls loses most of its samples to its caller.
+- **Geometry is counted by instruction.** The time the GTE takes shows at the instruction after its command. The rest of a function that transforms is counted as the program's.
+- **Root counter 2 is the profiler's.** A program that uses its interrupt cannot be profiled.
+- **The program's call is looked for, not known.** For a sample in the library the monitor takes the return address register if it points just after a call in the program's code, and otherwise the first word up the stack that does, within 48 words. A routine can leave such an address in stack space that a later one has not written to yet, and the sample is then counted under a call that is over. In the emulator, where every call is known, each call's share of the test program's time came out within one point of the exact figure under both libraries. A call through a function pointer is named by where it is in the program. A sample in the kernel has no call looked for.
+- **Sony's library has no function table.** Under the boot disc's library only the entry points have names. At each report yaroze reads the library's code around the places the samples fell, from the console's memory, and finds where each function there starts and ends from its instructions. A routine with no entry point of its own is named by its address, such as `library 80012340`. If the code near it shows one function calling it, the report says so, as `library 80012340 (from NAME)`. The first table and the last do not depend on these names: they go by the call the program made. The bounds are a reading of the instructions, and can be wrong for code written in assembly. Nothing read from the library is saved.
 
 ## C projects
 

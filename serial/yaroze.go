@@ -347,7 +347,8 @@ func (m *Monitor) RemoteDebugger(ctx context.Context) (*Debugger, error) {
 
 // Clean asks the monitor whether it is the clean one (serial/monitor), with
 // a command that monitor has and Sony's answers with ?, and returns what
-// it has beyond Sony's: "stop" says Stop works. ok is false for Sony's
+// it has beyond Sony's: "stop" says Stop works, and "prof" that the remote
+// debugger has the profiler (Debugger.StartProfile). ok is false for Sony's
 // monitor, and for a clean one from before the command.
 func (m *Monitor) Clean(ctx context.Context) (features []string, ok bool, err error) {
 	reply, err := m.Command(ctx, "clean")
