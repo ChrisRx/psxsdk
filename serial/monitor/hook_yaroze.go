@@ -54,20 +54,29 @@ func funcAddr[F any](f F) uint32 {
 // rather than .bss, which it clears.
 var dispatch = [64]uint32{1}
 
-// asm writes code, into dispatch or the debugger's, an instruction at a time, with branches to labels
-// filled in once their places are known.
+// asm writes code, into dispatch or the debugger's, an instruction at a
+// time, with branches to labels filled in once their places are known. It
+// keeps both in itself, so that writing code takes nothing from the heap.
 type asm struct {
 	code   []uint32
 	n      int
-	labels map[string]int
-	fixups []fixup
+	labels [8]place
+	fixups [12]place
+	nl, nf int
 }
 
-type fixup struct {
-	at    int
+// A place is a label and the instruction it is at, or a branch to a label
+// and where the branch is.
+type place struct {
 	label string
+	at    int
 }
 
+// None of asm's methods is inlined, and nor is savedRegs: inlined, each
+// instruction written costs a dozen of the monitor's own, in what little
+// space the monitor has.
+//
+//go:noinline
 func (a *asm) emit(ins ...uint32) {
 	for _, i := range ins {
 		a.code[a.n] = i
@@ -76,21 +85,35 @@ func (a *asm) emit(ins ...uint32) {
 }
 
 // branch emits a branch to label, made with op, and its delay slot.
+//
+//go:noinline
 func (a *asm) branch(op func(rs, rt uint32, off int) uint32, rs, rt uint32, label string) {
-	a.fixups = append(a.fixups, fixup{a.n, label})
+	a.fixups[a.nf] = place{label, a.n}
+	a.nf++
 	a.emit(op(rs, rt, 0), nop)
 }
 
-func (a *asm) label(name string) { a.labels[name] = a.n }
+//go:noinline
+func (a *asm) label(name string) {
+	a.labels[a.nl] = place{name, a.n}
+	a.nl++
+}
 
 // jump emits a jump to addr through t0, which the stub uses too.
+//
+//go:noinline
 func (a *asm) jump(addr uint32) {
 	a.emit(lui(t0, (addr+0x8000)>>16), addiu(t0, t0, int32(int16(addr))), jr(t0), nop)
 }
 
 func (a *asm) resolve() {
-	for _, f := range a.fixups {
-		a.code[f.at] |= uint32(a.labels[f.label]-f.at-1) & 0xffff
+	for i := range a.nf {
+		f := &a.fixups[i]
+		for j := range a.nl {
+			if l := &a.labels[j]; l.label == f.label {
+				a.code[f.at] |= uint32(l.at-f.at-1) & 0xffff
+			}
+		}
 	}
 }
 
@@ -109,7 +132,7 @@ func installHook() {
 	if volatile.LoadUint32(&stub[0]) == lui(t0, (to+0x8000)>>16) {
 		return // in already, from before a program ran
 	}
-	a := asm{code: dispatch[:], labels: map[string]int{}}
+	a := asm{code: dispatch[:]}
 	for _, f := range []struct {
 		number int32
 		label  string
@@ -151,6 +174,8 @@ var (
 // savedRegs are the general registers the handler saves and the resume code
 // loads, all but zero and k0 and k1, which the handler and the kernel's own
 // use.
+//
+//go:noinline
 func savedRegs(f func(r uint32)) {
 	for r := uint32(1); r < 32; r++ {
 		if r != k0 && r != k1 {
@@ -186,7 +211,7 @@ func installVector() {
 	stub := (*[4]uint32)(yaroze.Pointer(0x80))
 	to := uint32(uintptr(unsafe.Pointer(&vector)))
 	if volatile.LoadUint32(&stub[0]) != lui(k0, (to+0x8000)>>16) {
-		a := asm{code: vector[:], labels: map[string]int{}}
+		a := asm{code: vector[:]}
 		a.emit(mfc0(k0, cop0Cause), nop, andi(k0, k0, 0x7c))
 		a.branch(beq, k0, zero, "interrupt")
 		a.emit(addiu(k1, zero, 8<<2))
