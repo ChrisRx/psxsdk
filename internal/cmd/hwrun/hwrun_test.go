@@ -46,7 +46,7 @@ func (c *console) Write(p []byte) (int, error) {
 	for _, b := range p {
 		switch b {
 		case '\r':
-			c.out.WriteString(string(c.line) + "\r\n")
+			c.out.WriteString("\r\n")
 			if epc, ok := strings.CutPrefix(string(c.line), "sr epc "); ok {
 				c.epc = epc
 			}
@@ -64,6 +64,8 @@ func (c *console) Write(p []byte) (int, error) {
 		case 3:
 			c.out.WriteString("^C\r\n>>")
 		default:
+			// Echoed as it comes, as the monitors do.
+			c.out.WriteByte(b)
 			c.line = append(c.line, b)
 		}
 	}

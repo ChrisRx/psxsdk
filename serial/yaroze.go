@@ -57,10 +57,7 @@ func NewMonitor(ctx context.Context, port *Port) (*Monitor, error) {
 // end the reply early.
 func (m *Monitor) Command(ctx context.Context, line string) (string, error) {
 	m.port.Discard()
-	if _, err := m.port.Write([]byte(line + "\r")); err != nil {
-		return "", err
-	}
-	echo, err := m.port.ReadUntil(ctx, line+"\r\n")
+	echo, err := m.sendLine(ctx, line)
 	if err != nil {
 		return "", err
 	}
@@ -69,6 +66,42 @@ func (m *Monitor) Command(ctx context.Context, line string) (string, error) {
 		return echo[len(echo)-len(line)-2:] + reply, err
 	}
 	return echo[len(echo)-len(line)-2:] + reply, m.port.pause(ctx, m.port.Pacing.Reply)
+}
+
+// fifoSize is how many bytes the console's serial port holds until the
+// monitor takes them.
+const fifoSize = 8
+
+// sendLine sends a line and the carriage return that ends it, and returns
+// what the monitor sent up to the end of its echo of them.
+//
+// The line goes in pieces the console's port can hold whole, each sent once
+// the monitor has echoed the one before, and so has taken it. A longer
+// burst loses a byte whenever the console is kept from the port for the
+// time nine bytes take, which at 115200 bps is 0.8 ms, less than one of its
+// interrupts can take: on a console, a command sent whole after an upload
+// came through a character short one time in twelve.
+func (m *Monitor) sendLine(ctx context.Context, line string) (string, error) {
+	var echo strings.Builder
+	rest := line + "\r"
+	for len(rest) > fifoSize {
+		piece := rest[:fifoSize]
+		rest = rest[fifoSize:]
+		if _, err := m.port.Write([]byte(piece)); err != nil {
+			return "", err
+		}
+		got, err := m.port.ReadUntil(ctx, piece)
+		if err != nil {
+			return "", err
+		}
+		echo.WriteString(got)
+	}
+	if _, err := m.port.Write([]byte(rest)); err != nil {
+		return "", err
+	}
+	got, err := m.port.ReadUntil(ctx, rest+"\n")
+	echo.WriteString(got)
+	return echo.String(), err
 }
 
 // ClearScreen clears the monitor's screen with its cls command, after an

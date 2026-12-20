@@ -156,15 +156,17 @@ func (f *fakeMonitor) text(b byte) {
 	case interrupt:
 		f.out.WriteString("^C\r\n>>")
 	case '\r':
+		f.out.WriteString("\r\n")
 		f.command(string(f.line))
 		f.line = f.line[:0]
 	default:
+		// Echoed as it comes, as the monitors do.
+		f.out.WriteByte(b)
 		f.line = append(f.line, b)
 	}
 }
 
 func (f *fakeMonitor) command(line string) {
-	f.out.WriteString(line + "\r\n")
 	switch fields := strings.Fields(line); {
 	case line == "bwr" || line == "brd":
 		f.mode, f.left = line, 0
