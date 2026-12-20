@@ -105,14 +105,26 @@ func (s *sio) putRaw(b []byte) {
 // there, it is ready for it. With no host, the byte goes nowhere rather
 // than holding up a program that prints.
 func (s *sio) send(c byte) {
-	for s.poll()&statTXReady == 0 {
+	for s.sending()&statTXReady == 0 {
 	}
-	if s.poll()&statDSR != 0 {
-		for s.poll()&statCTS == 0 {
+	if s.sending()&statDSR != 0 {
+		for s.sending()&statCTS == 0 {
 		}
 	}
 	volatile.StoreUint8(sioData, c)
 	activity = true
+}
+
+// sending is the port's status while it waits to send. The monitor takes
+// what has come from the host meanwhile, as poll does. Under a program that
+// a Control-B or a Control-C stops, what the host sends is the exception
+// handler's to find at the next interrupt (installVector), and is left in
+// the port: taken here, while the program prints, it would stop nothing.
+func (s *sio) sending() uint32 {
+	if isWatching() {
+		return stat()
+	}
+	return s.poll()
 }
 
 // putBytes sends b. The monitor writes out bytes it has with this rather
