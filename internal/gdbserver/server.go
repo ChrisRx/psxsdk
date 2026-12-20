@@ -444,6 +444,13 @@ func (s *Server) stopReply(ctx context.Context, stop Stop) string {
 		fmt.Fprintf(&b, "%02x:%s;", n, hexWord(v))
 	}
 	b.WriteString("thread:1;")
+	if stop.Watched {
+		// GDB keeps a MIPS's addresses sign-extended to 64 bits, as it
+		// set the watchpoint.
+		name := map[int]string{WatchWrite: "watch", WatchRead: "rwatch", WatchAccess: "awatch"}[stop.Watch]
+		fmt.Fprintf(&b, "%s:%x;", name, uint64(int64(int32(stop.Data))))
+		return b.String()
+	}
 	if stop.Signal == SIGTRAP {
 		pc := s.regs[RegPC]
 		kind, placed := s.placed[pc]
@@ -656,21 +663,23 @@ func (s *Server) breakpoint(set bool, arg string) string {
 			err = t.ClearBreakpoint(kind, addr, int(size))
 		}
 		switch {
-		case errors.Is(err, ErrUnsupported):
-			return ""
-		case err != nil:
+		case err == nil:
+			if kind == BreakSoftware || kind == BreakHardware {
+				if set {
+					s.placed[addr] = kind
+				} else {
+					delete(s.placed, addr)
+				}
+			}
+			return replyOK
+		case !errors.Is(err, ErrUnsupported):
 			return replyErr
 		}
-		if set {
-			s.placed[addr] = kind
-		} else {
-			delete(s.placed, addr)
-		}
-		return replyOK
 	}
 	if kind != BreakSoftware {
 		return ""
 	}
+	// A software breakpoint the target doesn't keep is the server's.
 	if !inRAM(addr) {
 		return replyErr
 	}

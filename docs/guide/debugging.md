@@ -252,7 +252,7 @@ main () at main.c:30
 $2 = 1
 ```
 
-GDB's usual commands work: `next` and `step` by lines, `stepi` by instructions, `finish` to the end of a function, `info locals` and `print` for variables, `x` for memory, `info registers` for the CPU's registers, and `set var` to change a variable. A C program reads as C: `print ball` for a static, `ptype struct ball` for a type. Control-C stops a running program as it does for Delve, and GDB says it received `SIGINT`. `kill` ends the program and `quit` the session. The addresses differ between the two compilers.
+GDB's usual commands work: `next` and `step` by lines, `stepi` by instructions, `finish` to the end of a function, `info locals` and `print` for variables, `x` for memory, `info registers` for the CPU's registers, `set var` to change a variable, and `watch` to stop when one changes. A C program reads as C: `print ball` for a static, `ptype struct ball` for a type. Control-C stops a running program as it does for Delve, and GDB says it received `SIGINT`. `kill` ends the program and `quit` the session. The addresses differ between the two compilers.
 
 `-O0` keeps every variable where the debugging information says it is. At `-O2`, the default of both Makefiles, GCC moves code around: the current GCC inlines `move` into `main`, so `break move` stops at its lines inside `main`, and GCC 2.95.3 says a variable is in its register for the whole function, so in places a variable reads what the register holds at the time.
 

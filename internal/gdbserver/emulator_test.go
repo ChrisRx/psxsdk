@@ -125,7 +125,7 @@ func TestEmulatorLoadDelay(t *testing.T) {
 func TestEmulatorBreakpoint(t *testing.T) {
 	e, m := setupEmulator(t)
 	ctx := t.Context()
-	assert.Equal(t, ErrUnsupported, e.SetBreakpoint(WatchWrite, progBase, 4))
+	assert.Equal(t, ErrUnsupported, e.SetBreakpoint(5, progBase, 4), "a kind the protocol has none of")
 	assert.NoError(t, e.SetBreakpoint(BreakSoftware, progBne, 4))
 	assert.Equal(t, uint32(program[3]), m.Bus.Read32(progBne), "nothing is written into the program")
 	for want := uint32(1); want <= 3; want++ {

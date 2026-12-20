@@ -138,7 +138,7 @@ The debugger works the emulated machine itself, with no monitor in its memory:
 - Control-C stops the program at the end of the frame it is in.
 - What the program prints shows in GDB while the program runs.
 
-There are no watchpoints yet. GDB's `watch` works with `set can-use-hw-watchpoints 0`, by stepping, which is slow.
+- A watchpoint (`watch`, `rwatch`, `awatch`) is the emulator's own too: the program stops after the instruction that reads or writes a word it covers, at any size and as many as GDB sets. Only the CPU's accesses stop it, not DMA's.
 
 ### On a console
 
@@ -159,7 +159,7 @@ The package is built over the library the console has in memory, as `--libps res
 
 When the debugger that `yaroze debug` runs quits or kills the program, a program the clean monitor started goes back to the monitor's prompt, as a program that returns does. GDB's `quit` detaches from a remote target, which counts too. With `--serve`, a debugger that detaches leaves the program running for the next one.
 
-A breakpoint here is a `break` instruction written over the program while it runs, and taken out again when it stops. A step is the monitor's, which runs a jump or a branch together with its delay slot. Memory outside RAM, the scratchpad, the I/O ports and the BIOS is refused, since reading it would be a bus error in the monitor itself.
+A breakpoint here is a `break` instruction written over the program while it runs, and taken out again when it stops. A watchpoint is the CPU's own data breakpoint, which the clean monitor sets for a program its `go` started: there is one, which covers 1, 2, 4 or more bytes as long as the size is a power of two and the address a multiple of it, and stops the program before the access. GDB watches anything else itself, by stepping, which is slow over the cable, and so does it under Sony's monitor, which has no way to set the CPU's. A step is the monitor's, which runs a jump or a branch together with its delay slot. Memory outside RAM, the scratchpad, the I/O ports and the BIOS is refused, since reading it would be a bus error in the monitor itself.
 
 The library a console has in memory has no symbols in the program's ELF, so a backtrace from inside the library stops there.
 
