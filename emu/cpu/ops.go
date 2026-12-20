@@ -81,6 +81,9 @@ func (c *CPU) execute() (cycles uint32, ok bool) {
 			c.pendingLoad()
 			d := c.rd() & 0xf
 			c.COP0[d] = t & cop0WriteMask[d]
+			if d == DCIC || d == BDA || d == BDAM {
+				c.updateDataBreak()
+			}
 		case 0x10: // rfe
 			c.pendingLoad()
 			mode := c.COP0[SR] & 0x3f
@@ -393,6 +396,10 @@ func (c *CPU) opLWL() {
 	s := c.R[c.rs()]
 	t := c.R[rt]
 	addr := s + c.simm()
+	if c.dataBreak && c.dataBreakHit(addr, false) {
+		return
+	}
+	c.watchLoad(addr)
 	load := c.bus.Read32(addr &^ 3)
 	if rt == c.loadD {
 		t = c.loadV
@@ -410,6 +417,10 @@ func (c *CPU) opLWR() {
 	s := c.R[c.rs()]
 	t := c.R[rt]
 	addr := s + c.simm()
+	if c.dataBreak && c.dataBreakHit(addr, false) {
+		return
+	}
+	c.watchLoad(addr)
 	load := c.bus.Read32(addr &^ 3)
 	if rt == c.loadD {
 		t = c.loadV
@@ -429,6 +440,9 @@ func (c *CPU) opSWL() {
 	s := c.R[c.rs()]
 	c.pendingLoad()
 	addr := s + c.simm()
+	if c.dataBreak && c.dataBreakHit(addr, true) {
+		return
+	}
 	aligned := addr &^ 3
 	v := c.bus.Read32(aligned)
 	t := c.R[c.rt()]
@@ -442,6 +456,7 @@ func (c *CPU) opSWL() {
 	case 3:
 		v = t
 	}
+	c.watchStore(addr)
 	c.bus.Write32(aligned, v)
 }
 
@@ -449,6 +464,9 @@ func (c *CPU) opSWR() {
 	s := c.R[c.rs()]
 	c.pendingLoad()
 	addr := s + c.simm()
+	if c.dataBreak && c.dataBreakHit(addr, true) {
+		return
+	}
 	aligned := addr &^ 3
 	v := c.bus.Read32(aligned)
 	t := c.R[c.rt()]
@@ -462,6 +480,7 @@ func (c *CPU) opSWR() {
 	case 3:
 		v = v&0x00ffffff | t<<24
 	}
+	c.watchStore(addr)
 	c.bus.Write32(aligned, v)
 }
 
@@ -472,6 +491,7 @@ func (c *CPU) opLWC2() {
 		c.exception(ExcAdEL)
 		return
 	}
+	c.watchLoad(addr)
 	c.GTE.Write(c.rt(), c.bus.Read32(addr))
 }
 
@@ -485,5 +505,6 @@ func (c *CPU) opSWC2() {
 		c.exception(ExcAdES)
 		return
 	}
+	c.watchStore(addr)
 	c.bus.Write32(addr, c.GTE.Read(c.rt()))
 }
