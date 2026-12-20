@@ -276,6 +276,74 @@ func TestGDBEmulator(t *testing.T) {
 	inOrder(t, out, append(append(gdbWant, gdbInterruptWant...), "libps_vsync_wait (", "in main.main ()", "runtime.run ()"))
 }
 
+// TestGDBWatch has GDB watch a variable in the emulator, which stops the
+// program after each store to it, and a read watchpoint, after a load.
+func TestGDBWatch(t *testing.T) {
+	parallel(t)
+	gdbCommand(t)
+	prog := debugProgram(t, "steps.elf")
+	m := emutest.Boot(t, emutest.BIOS(emutest.BIOSFromEnv(t)), emutest.Disc(debugProgram(t, "steps.cue")))
+	f, err := elf.Open(prog)
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	f.Close()
+	e := gdbserver.NewEmulator(m.Machine)
+	e.Fast = true
+	if !assert.NoError(t, e.RunTo(uint32(f.Entry))) {
+		t.FailNow()
+	}
+	addr := serveGDB(t, e)
+	out := runGDB(t, prog, addr, []string{
+		"watch 'main.frames'",
+		"continue",
+		"continue",
+		"delete",
+		"rwatch 'main.total'",
+		"continue",
+		"kill",
+	}, "")
+	t.Log(out)
+	inOrder(t, out, []string{
+		"Hardware watchpoint 1: 'main.frames'",
+		"Old value = 0", "New value = 1",
+		"Old value = 1", "New value = 2",
+		"Hardware read watchpoint 2: 'main.total'",
+		"Value = ",
+	})
+}
+
+// TestGDBMonitorWatch has GDB watch a variable through the clean monitor,
+// with the CPU's data breakpoint, which the monitor sets: the program stops
+// at each store to it, and GDB steps past it and goes on.
+func TestGDBMonitorWatch(t *testing.T) {
+	parallel(t)
+	gdbCommand(t)
+	path := debugProgram(t, "steps-resident.elf")
+	prog, err := serial.OpenProgram(path)
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	_, port, _ := ourMonitor(t)
+	h, err := gdbserver.StartHSS(t.Context(), port, prog, gdbserver.HSSOptions{Start: gdbserver.StartGo})
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	addr := serveGDB(t, h)
+	out := runGDB(t, path, addr, []string{
+		"watch 'main.frames'",
+		"continue",
+		"continue",
+		"kill",
+	}, "")
+	t.Log(out)
+	inOrder(t, out, []string{
+		"Hardware watchpoint 1: 'main.frames'",
+		"Old value = 0", "New value = 1",
+		"Old value = 1", "New value = 2",
+	})
+}
+
 // TestGDBMonitor debugs through the clean monitor, the program started
 // with its go command, which a Control-B stops.
 func TestGDBMonitor(t *testing.T) {

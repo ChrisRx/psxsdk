@@ -45,16 +45,17 @@ const (
 // A Stop is why a program stopped.
 type Stop struct {
 	Signal int
+
+	// Watched says a watchpoint stopped the program, after the access:
+	// Watch is its kind, WatchWrite, WatchRead or WatchAccess, and Data
+	// the address the program read or wrote.
+	Watched bool
+	Watch   int
+	Data    uint32
 }
 
 // A Target is a program a Server debugs. It starts stopped. Its methods are
 // called one at a time, except Interrupt.
-// Killer is a Target that does something with the program when the
-// debugger kills it, rather than leave it as it is.
-type Killer interface {
-	Kill(ctx context.Context) error
-}
-
 type Target interface {
 	// ReadRegister and WriteRegister read and set a register of the stopped
 	// program, by its number.
@@ -80,6 +81,12 @@ type Target interface {
 	// SetOutput sets where what the program prints goes, which is written
 	// while Wait waits.
 	SetOutput(w io.Writer)
+}
+
+// Killer is a Target that does something with the program when the
+// debugger kills it, rather than leave it as it is.
+type Killer interface {
+	Kill(ctx context.Context) error
 }
 
 // The kinds of breakpoint, as the protocol's Z packets number them.

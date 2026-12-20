@@ -22,6 +22,18 @@ const (
 	hssQuery  = 11
 	hssSend   = 12
 	hssUnimp  = 13
+
+	// hssWatch is the clean monitor's own: it sets the CPU's data
+	// breakpoint (setDataBreak), on the address, with the mask and what
+	// it stops for in the data, or clears it, for none. Sony's monitor
+	// answers it as one it doesn't know.
+	hssWatch = 32
+)
+
+// What hssWatch's data says the breakpoint stops for.
+const (
+	watchRead  = 1
+	watchWrite = 2
 )
 
 // hssMax is the most data a packet carries.
@@ -108,9 +120,19 @@ func debugStopped() {
 	default:
 		dbgSignal = 5
 	}
-	var w [4]byte
+	// A stop for the data breakpoint says so after the signal, with the
+	// address it covers. The breakpoint is off from here, as the debugger
+	// takes it out to step past the access and puts it back.
+	var w [12]byte
 	putWord(w[:], dbgSignal)
-	hssPut(hssSignal, 0, w[:])
+	n := 4
+	if dbgRegs[dbgCause]>>2&31 == 9 && readDCIC()&dcicDataBreak != 0 {
+		writeDCIC(0)
+		putWord(w[4:], 1)
+		putWord(w[8:], dataBreakAddr)
+		n = 12
+	}
+	hssPut(hssSignal, 0, w[:n])
 	debugLoop()
 }
 
@@ -152,6 +174,11 @@ func debugLoop() {
 		case hssStep:
 			plantStep()
 			resume()
+		case hssWatch:
+			if len(data) >= 8 {
+				setDataBreak(addr, getWord(data), getWord(data[4:]))
+			}
+			hssPut(hssOK, 0, nil)
 		case hssAck, hssNak:
 		default:
 			hssPut(hssUnimp, 0, nil)
@@ -302,4 +329,42 @@ func sendChar(c byte) {
 	var d [2]byte
 	d[0] = c
 	hssPut(hssSend, 0, d[:])
+}
+
+// The bits of DCIC, the CPU's breakpoint control, that the data breakpoint
+// uses: the one it sets on a break, and the ones that turn it on, for
+// reads, writes or both.
+const (
+	dcicDataBreak = 1 << 2
+	dcicOn        = 1<<31 | 1<<23 | 1<<25 // master, super-master, data
+	dcicOnRead    = 1 << 26
+	dcicOnWrite   = 1 << 27
+)
+
+// dataBreakAddr is the address the data breakpoint covers, for the stop.
+var dataBreakAddr uint32
+
+// setDataBreak sets the CPU's data breakpoint: a load (watchRead) or a
+// store (watchWrite) of an address that matches addr where mask has bits,
+// ((a XOR addr) AND mask) is 0, stops the program before the access, at the
+// debug exception's vector, 40h, which goes on to the debugger as the
+// exception handler's own does (installDebugVector). With nothing to stop
+// for, it clears the breakpoint.
+func setDataBreak(addr, mask, kind uint32) {
+	if kind&(watchRead|watchWrite) == 0 || mask == 0 {
+		writeDCIC(0)
+		return
+	}
+	installDebugVector()
+	dataBreakAddr = addr
+	writeBDA(addr)
+	writeBDAM(mask)
+	dcic := uint32(dcicOn)
+	if kind&watchRead != 0 {
+		dcic |= dcicOnRead
+	}
+	if kind&watchWrite != 0 {
+		dcic |= dcicOnWrite
+	}
+	writeDCIC(dcic)
 }

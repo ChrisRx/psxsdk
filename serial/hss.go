@@ -33,6 +33,11 @@ const (
 	HSSQuery  = 11
 	HSSSend   = 12 // text the program printed, for the host to show
 	HSSUnimp  = 13 // a request the target does not know
+
+	// HSSWatch is the clean monitor's own (serial/monitor): it sets the
+	// CPU's data breakpoint on the address, with a mask and what it stops
+	// for in the data, or clears it. Sony's monitor doesn't know it.
+	HSSWatch = 32
 )
 
 // The registers HSS numbers, beyond the 32 general ones.
@@ -95,6 +100,11 @@ type Debugger struct {
 
 	// Signal is the signal the program last stopped for.
 	Signal uint32
+
+	// Watched says the clean monitor's data breakpoint stopped it, and
+	// WatchAddr is the address the breakpoint covers.
+	Watched   bool
+	WatchAddr uint32
 
 	// rx is what has come of the packet being read.
 	rx []byte
@@ -318,6 +328,11 @@ func (d *Debugger) Wait(ctx context.Context) (uint32, error) {
 		}
 		if r.Code == HSSSignal && len(r.Data) >= 4 {
 			d.Signal = binary.LittleEndian.Uint32(r.Data)
+			d.Watched = len(r.Data) >= 12 && binary.LittleEndian.Uint32(r.Data[4:]) != 0
+			d.WatchAddr = 0
+			if d.Watched {
+				d.WatchAddr = binary.LittleEndian.Uint32(r.Data[8:])
+			}
 			return d.Signal, nil
 		}
 	}
@@ -327,4 +342,20 @@ func (d *Debugger) Wait(ctx context.Context) (uint32, error) {
 // returns the reply.
 func (d *Debugger) Request(ctx context.Context, p HSSPacket) (HSSPacket, error) {
 	return d.request(ctx, p)
+}
+
+// SetWatch sets the clean monitor's data breakpoint: a load, if read, or a
+// store, if write, of an address a that matches addr where mask has bits,
+// ((a XOR addr) AND mask) zero, stops the program before the access, and
+// Wait says so (Watched). With neither, it clears it. The CPU has one.
+func (d *Debugger) SetWatch(ctx context.Context, addr, mask uint32, read, write bool) error {
+	var kind uint32
+	if read {
+		kind |= 1
+	}
+	if write {
+		kind |= 2
+	}
+	_, err := d.request(ctx, HSSPacket{Code: HSSWatch, Addr: addr, Data: append(word(mask), word(kind)...)})
+	return err
 }

@@ -235,6 +235,34 @@ func installVector() {
 	flushCache()
 }
 
+// installDebugVector points the debug exception's vector, 40h, which a
+// data breakpoint goes to, at the debugger's exception handler, which sends
+// it on to the debugger as a break, by its cause, 09h.
+func installDebugVector() {
+	stub := (*[4]uint32)(yaroze.Pointer(0x40))
+	to := uint32(uintptr(unsafe.Pointer(&vector)))
+	volatile.StoreUint32(&stub[0], lui(k0, (to+0x8000)>>16))
+	volatile.StoreUint32(&stub[1], addiu(k0, k0, int32(int16(to))))
+	volatile.StoreUint32(&stub[2], jr(k0))
+	volatile.StoreUint32(&stub[3], nop)
+	flushCache()
+}
+
+// The CPU's breakpoint registers in COP0: BDA, the data breakpoint's
+// address, 5, BDAM its mask, 9, and DCIC, the control, 7.
+func writeBDA(v uint32) {
+	device.AsmFull(".set push\n\t.set noat\n\tmtc0 {v}, $$5\n\tnop\n\t.set pop", map[string]interface{}{"v": v})
+}
+func writeBDAM(v uint32) {
+	device.AsmFull(".set push\n\t.set noat\n\tmtc0 {v}, $$9\n\tnop\n\t.set pop", map[string]interface{}{"v": v})
+}
+func writeDCIC(v uint32) {
+	device.AsmFull(".set push\n\t.set noat\n\tmtc0 {v}, $$7\n\tnop\n\t.set pop", map[string]interface{}{"v": v})
+}
+func readDCIC() uint32 {
+	return uint32(device.AsmFull(".set push\n\t.set noat\n\tmfc0 {}, $$7\n\tnop\n\t.set pop", nil))
+}
+
 // resume starts the stopped program again, with dbgRegs.
 func resume() {
 	call1(uint32(uintptr(unsafe.Pointer(&resumeCode))), 0)

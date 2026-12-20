@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -50,6 +51,8 @@ type Emulator struct {
 	running bool
 	fault   int             // the signal of the fault the vector's breakpoint caught
 	user    map[uint32]bool // the debugger's breakpoints
+	watches []watchpoint    // the debugger's watchpoints
+	watched *Stop           // a watchpoint's stop, from a step
 
 	interrupt atomic.Bool
 	stopped   chan result
@@ -207,11 +210,35 @@ func (e *Emulator) WriteMemory(ctx context.Context, addr uint32, data []byte) er
 	return nil
 }
 
+// A watchpoint is one the debugger set: its kind, and the bytes it covers.
+type watchpoint struct {
+	kind       int
+	addr, size uint32
+}
+
+// accesses says which of the CPU's accesses a kind of watchpoint stops for.
+func accesses(kind int) (read, write bool) {
+	return kind == WatchRead || kind == WatchAccess, kind == WatchWrite || kind == WatchAccess
+}
+
 // SetBreakpoint sets a breakpoint of the machine's own, for a software
 // breakpoint and a hardware one alike: neither writes anything into the
-// program, so either can be set before the program is loaded. The machine
-// has no watchpoints.
+// program, so either can be set before the program is loaded. A watchpoint
+// is the machine's too (emu.Machine.SetWatch): it stops the program after
+// an instruction reads or writes a word it covers, as the CPU accesses
+// memory, but not DMA.
 func (e *Emulator) SetBreakpoint(kind int, addr uint32, size int) error {
+	if kind == WatchWrite || kind == WatchRead || kind == WatchAccess {
+		if !inRAM(addr) {
+			return fmt.Errorf("%08x is not in RAM", addr)
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		read, write := accesses(kind)
+		e.watches = append(e.watches, watchpoint{kind, addr, uint32(size)})
+		e.m.SetWatch(addr, uint32(size), read, write)
+		return nil
+	}
 	if kind != BreakSoftware && kind != BreakHardware {
 		return ErrUnsupported
 	}
@@ -226,6 +253,17 @@ func (e *Emulator) SetBreakpoint(kind int, addr uint32, size int) error {
 }
 
 func (e *Emulator) ClearBreakpoint(kind int, addr uint32, size int) error {
+	if kind == WatchWrite || kind == WatchRead || kind == WatchAccess {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		w := watchpoint{kind, addr, uint32(size)}
+		if i := slices.Index(e.watches, w); i >= 0 {
+			e.watches = slices.Delete(e.watches, i, i+1)
+			read, write := accesses(kind)
+			e.m.ClearWatch(addr, uint32(size), read, write)
+		}
+		return nil
+	}
 	if kind != BreakSoftware && kind != BreakHardware {
 		return ErrUnsupported
 	}
@@ -248,6 +286,10 @@ func (e *Emulator) one() (fault bool, err error) {
 	if err := e.m.Step(); err != nil && !errors.Is(err, emu.ErrBreak) {
 		return false, err
 	}
+	if stop, ok := e.watchStop(); ok {
+		e.watched = &stop
+		return false, nil
+	}
 	return e.m.CPU.PC == vector && e.m.CPU.Excode != cpu.NoException && e.atVector(e.m) && e.fault != 0, nil
 }
 
@@ -268,6 +310,10 @@ func (e *Emulator) Step(ctx context.Context) error {
 		}
 		if fault {
 			stop.Signal = e.fault
+		}
+		if e.watched != nil {
+			stop, e.watched = *e.watched, nil
+			break
 		}
 		if fault || !e.m.CPU.InDelaySlot() {
 			break
@@ -291,6 +337,11 @@ func (e *Emulator) Continue(ctx context.Context) error {
 		}
 		if fault {
 			e.stopped <- result{stop: Stop{Signal: e.fault}}
+			return nil
+		}
+		if e.watched != nil {
+			e.stopped <- result{stop: *e.watched}
+			e.watched = nil
 			return nil
 		}
 	}
@@ -323,7 +374,9 @@ func (e *Emulator) RunFrame() bool {
 			return true
 		case errors.Is(err, emu.ErrBreak):
 			r.stop.Signal = SIGTRAP
-			if e.fault != 0 {
+			if stop, ok := e.watchStop(); ok {
+				r.stop = stop
+			} else if e.fault != 0 {
 				r.stop.Signal = e.fault
 			}
 		default:
@@ -393,4 +446,32 @@ func (e *Emulator) Wait(ctx context.Context) (Stop, error) {
 			}
 		}
 	}
+}
+
+// watchStop takes the access a watchpoint stopped the machine at, if one
+// did, as the stop of the debugger's watchpoint that covers it: of the kind
+// that names the access, a write watchpoint for a store and a read one for
+// a load, or else an access one.
+func (e *Emulator) watchStop() (Stop, bool) {
+	w, ok := e.m.TakeWatch()
+	if !ok {
+		return Stop{}, false
+	}
+	word := w.Addr & 0x1fffffff &^ 3
+	covers := func(p watchpoint) bool {
+		lo := p.addr & 0x1fffffff &^ 3
+		return word >= lo && word < (p.addr&0x1fffffff)+max(p.size, 1)
+	}
+	want := WatchRead
+	if w.Write {
+		want = WatchWrite
+	}
+	kind := WatchAccess
+	for _, p := range e.watches {
+		if covers(p) && p.kind == want {
+			kind = want
+			break
+		}
+	}
+	return Stop{Signal: SIGTRAP, Watched: true, Watch: kind, Data: w.Addr}, true
 }

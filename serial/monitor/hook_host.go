@@ -14,5 +14,10 @@ func showScreen()              {}
 func screenTick()              {}
 func statusTick()              {}
 func resume()                  {}
+func installDebugVector()      {}
+func writeBDA(uint32)          {}
+func writeBDAM(uint32)         {}
+func writeDCIC(uint32)         {}
+func readDCIC() uint32         { return 0 }
 func currentSR() uint32        { return 0 }
 func funcAddr[F any](F) uint32 { return 0 }

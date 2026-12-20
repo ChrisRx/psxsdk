@@ -77,6 +77,10 @@ type HSS struct {
 	stoppable bool
 	returned  bool
 	interrupt atomic.Bool
+
+	// watch is the watchpoint the clean monitor's data breakpoint keeps,
+	// if there is one: the CPU has the one.
+	watch *watchpoint
 }
 
 // StartHSS starts prog on the console at the other end of port, whose
@@ -305,6 +309,8 @@ func (h *HSS) Wait(ctx context.Context) (Stop, error) {
 		sig, err := h.d.Wait(turn)
 		cancel()
 		switch {
+		case err == nil && h.d.Watched && h.watch != nil:
+			return Stop{Signal: int(sig), Watched: true, Watch: h.watch.kind, Data: h.d.WatchAddr}, nil
 		case err == nil:
 			return Stop{Signal: int(sig)}, nil
 		case ctx.Err() != nil:
@@ -314,4 +320,45 @@ func (h *HSS) Wait(ctx context.Context) (Stop, error) {
 		}
 		return Stop{}, err
 	}
+}
+
+// SetBreakpoint sets a watchpoint with the CPU's data breakpoint, which the
+// clean monitor sets (serial.Debugger.SetWatch), on a program its go
+// started. The CPU has one, which covers an aligned power of two of bytes:
+// a second watchpoint, or one over some other range, is refused, and GDB
+// watches it itself, by stepping. The server keeps the breakpoints.
+func (h *HSS) SetBreakpoint(kind int, addr uint32, size int) error {
+	if kind != WatchWrite && kind != WatchRead && kind != WatchAccess || !h.stoppable {
+		return ErrUnsupported
+	}
+	if h.watch != nil {
+		return errors.New("the console has one data breakpoint, which a watchpoint has")
+	}
+	n := uint32(max(size, 1))
+	if n&(n-1) != 0 || addr%n != 0 {
+		return fmt.Errorf("the console's data breakpoint can't cover %d bytes at %08x", size, addr)
+	}
+	// The mask leaves out the segment, so that an access through another
+	// of RAM's addresses matches too.
+	mask := ^(n - 1) & 0x1fffffff
+	read, write := accesses(kind)
+	if err := h.d.SetWatch(context.Background(), addr, mask, read, write); err != nil {
+		return err
+	}
+	h.watch = &watchpoint{kind, addr, n}
+	return nil
+}
+
+func (h *HSS) ClearBreakpoint(kind int, addr uint32, size int) error {
+	if kind != WatchWrite && kind != WatchRead && kind != WatchAccess || !h.stoppable {
+		return ErrUnsupported
+	}
+	if h.watch == nil || h.watch.kind != kind || h.watch.addr != addr {
+		return nil
+	}
+	if err := h.d.SetWatch(context.Background(), 0, 0, false, false); err != nil {
+		return err
+	}
+	h.watch = nil
+	return nil
 }
