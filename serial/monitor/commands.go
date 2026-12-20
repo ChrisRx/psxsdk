@@ -3,6 +3,7 @@ package main
 import (
 	"unsafe"
 
+	"go.chrisrx.dev/psx/internal/volatile"
 	"go.chrisrx.dev/psx/yaroze"
 )
 
@@ -376,6 +377,7 @@ func start() {
 	setWatching(1)
 	installVector()
 	flushCache()
+	volatile.StoreUint32(&running, 1)
 	run(regs[regEPC], regs[regGP], sp)
 }
 

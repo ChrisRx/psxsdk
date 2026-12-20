@@ -1,5 +1,7 @@
 package main
 
+import "go.chrisrx.dev/psx/internal/volatile"
+
 // rdb: the remote debugger, which the Net Yaroze's gdb drives with its
 // "target hss", over the serial line, in HSS packets: a 12-byte header,
 // the magic "HSs", a code, an address, a length and a checksum, all
@@ -68,6 +70,16 @@ var (
 // dbgStack is the stack the debugger runs on when the program stops.
 var dbgStack [1024]uint32
 
+// running says a program is running, started by go or sent on by the
+// debugger, so that what stops next is the program. Without it, a fault is
+// the monitor's own, in a command at its prompt or in the debugger's
+// answering of the host (monitorFault). It is in .bss, which the monitor's
+// startup clears when it starts again after a program.
+var running uint32
+
+// monitorStack is where the monitor's stack starts from, as run has it.
+const monitorStack = 0x80090000 - 16
+
 // stepBreaks are the breakpoints a step plants, at the instructions the
 // one stepped can go on to, and what they replace.
 var stepBreaks [2]struct {
@@ -105,6 +117,10 @@ func rdb() {
 // on dbgStack: it takes out a step's breakpoints, tells the host why the
 // program stopped, and waits for the host again.
 func debugStopped() {
+	if volatile.LoadUint32(&running) == 0 {
+		monitorFault()
+	}
+	volatile.StoreUint32(&running, 0)
 	for i := range stepBreaks {
 		if b := &stepBreaks[i]; b.set {
 			store(b.addr, 4, b.orig)
@@ -140,12 +156,30 @@ func debugStopped() {
 	debugLoop()
 }
 
+// monitorFault is where a fault in the monitor's own code ends: a command
+// given an address nothing answers at, such as a dump that runs into the
+// gaps between the hardware's registers, or a user command's code that
+// breaks. It says what happened and starts the monitor again, as after a
+// program that returns, so that the host has a prompt and not a console to
+// reset. It leaves the exception as the debugger leaves a stop, through the
+// resume code, with the status register as it was before the fault.
+func monitorFault() {
+	line.puts("\r\n")
+	line.puts(excNames[dbgRegs[dbgCause]>>2&15])
+	line.puts(" exception at ")
+	line.putHex(dbgRegs[dbgEPC])
+	line.puts(" in the monitor, which starts again\r\n")
+	dbgRegs[29] = monitorStack
+	dbgRegs[dbgEPC] = startAddr()
+	resume()
+}
+
 // debugLoop answers the host's requests until it says to go on, when it
 // starts the program, and does not return.
 func debugLoop() {
 	var w [4]byte
 	for {
-		code, addr, data := hssReceive()
+		code, addr, data := hssNext()
 		switch code {
 		case hssRdReg:
 			putWord(w[:], dbgReg(addr))
@@ -175,10 +209,12 @@ func debugLoop() {
 			hssPut(hssOK, 0, w[:])
 		case hssCont:
 			profResume()
+			volatile.StoreUint32(&running, 1)
 			resume()
 		case hssStep:
 			plantStep()
 			profResume()
+			volatile.StoreUint32(&running, 1)
 			resume()
 		case hssWatch:
 			if len(data) >= 8 {
@@ -274,15 +310,41 @@ func hssPacket(buf []byte, code uint8, addr uint32, data []byte) []byte {
 	return p
 }
 
-// hssSend sends a packet, again for as long as the host answers NAK.
+// hssPut sends a packet, again for as long as the host answers NAK. A host
+// that was not there for the packet answers it with nothing, and what comes
+// next from it is a request of its own: that is kept for hssNext, so that a
+// host finding the program stopped has its first question answered.
 func hssPut(code uint8, addr uint32, data []byte) {
 	p := hssPacket(sendBuf[:], code, addr, data)
 	for {
 		line.putRaw(p)
-		if c, _, _ := hssReceive(); c != hssNak {
-			return
+		c, a, d := hssReceive()
+		switch c {
+		case hssNak:
+			continue
+		case hssAck:
+		default:
+			held.code, held.addr, held.data, held.is = c, a, d, true
 		}
+		return
 	}
+}
+
+// held is a request that came where hssPut waited for an ACK.
+var held struct {
+	code uint8
+	addr uint32
+	data []byte
+	is   bool
+}
+
+// hssNext returns the host's next request: the one held, or one waited for.
+func hssNext() (uint8, uint32, []byte) {
+	if held.is {
+		held.is = false
+		return held.code, held.addr, held.data
+	}
+	return hssReceive()
 }
 
 // hssAnswer sends an ACK or a NAK.

@@ -15,6 +15,7 @@ func showScreen()              {}
 func screenTick()              {}
 func statusTick()              {}
 func resume()                  {}
+func startAddr() uint32        { return 0 }
 func installDebugVector()      {}
 func writeBDA(uint32)          {}
 func writeBDAM(uint32)         {}
