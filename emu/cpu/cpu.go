@@ -55,6 +55,7 @@ const (
 	ExcInt     = 0x00
 	ExcAdEL    = 0x04
 	ExcAdES    = 0x05
+	ExcDBE     = 0x07
 	ExcSyscall = 0x08
 	ExcBp      = 0x09
 	ExcRI      = 0x0a
@@ -90,6 +91,13 @@ type CPU struct {
 	// and Run stops after the instruction that made it.
 	WatchRead, WatchWrite *Breaks
 	Watched               Watch
+
+	// NoMemory, if set, reports whether nothing answers at an address, and
+	// a load or a store there, of a byte, a half-word or a word, then
+	// takes a bus error where it otherwise reads 0 or is dropped. It is
+	// asked only of addresses outside RAM, and is nil unless a test of how
+	// a bus error is handled sets it (emu.Machine.SetBusErrors).
+	NoMemory func(addr uint32) bool
 
 	// dataBreak says the CPU's own data breakpoint is on (DCIC, BDA and
 	// BDAM), which updateDataBreak works out when mtc0 writes one of them.
@@ -440,6 +448,12 @@ func (c *CPU) Run(n uint64, k *Clock) uint64 {
 					}
 					break
 				}
+				if c.NoMemory != nil && c.NoMemory(addr) {
+					// Nothing is loaded.
+					c.loadD, c.loadV = 0, 0xffffffff
+					c.exception(ExcDBE)
+					break
+				}
 				switch op {
 				case 0x20:
 					c.loadV = uint32(int32(int8(c.bus.Read8(addr))))
@@ -484,6 +498,10 @@ func (c *CPU) Run(n uint64, k *Clock) uint64 {
 					default:
 						binary.LittleEndian.PutUint32(m, t)
 					}
+					break
+				}
+				if c.NoMemory != nil && c.NoMemory(addr) {
+					c.exception(ExcDBE)
 					break
 				}
 				switch op {

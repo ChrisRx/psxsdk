@@ -73,6 +73,16 @@ func (b *Bus) unmapped(what string, addr uint32) {
 	}
 }
 
+// Mapped reports whether anything answers at an address: RAM or a device.
+func (b *Bus) Mapped(addr uint32) bool {
+	addr &= segmentMask[addr>>29]
+	if addr-b.ram.base < b.ram.size {
+		return true
+	}
+	_, _, ok := b.find(addr)
+	return ok
+}
+
 // segmentMask strips the segment from a virtual address, indexed by its top
 // three bits. KUSEG passes through, KSEG0 and KSEG1 map onto the first
 // 512MB, and KSEG2 is left alone.
