@@ -160,7 +160,7 @@ says how it is started:
 // is not kept, or a program or a disc as it is. resident says the program
 // is for a console's monitor, built over the library in its memory, with
 // no disc.
-func (f *debugFlags) prepare(ctx context.Context, arg, dir string, resident bool) (*debugged, error) {
+func (f *discFlags) prepare(ctx context.Context, arg, dir string, resident bool) (*debugged, error) {
 	d := &debugged{title: "yaroze debug - " + filepath.Base(arg)}
 	ext := filepath.Ext(arg)
 	if fi, err := os.Stat(arg); err != nil {
@@ -419,21 +419,6 @@ func (f *debugFlags) debugEmulator(cmd *cobra.Command, arg string) error {
 // already.
 func (f *debugFlags) debugSerial(cmd *cobra.Command, arg string, given bool) error {
 	ctx := cmd.Context()
-	device, baud := f.port, 0
-	if dev, b, ok := strings.Cut(f.port, ","); ok {
-		device = dev
-		if n, err := strconv.Atoi(b); err == nil {
-			baud = n
-		}
-	}
-	baud = cmp.Or(f.baud, baud)
-	// A program the clean monitor runs is reset by the Control-C that
-	// finding the speed sends, so attach takes the speed a session leaves.
-	detect := baud == 0 && f.start != gdbserver.StartAttach
-	if baud == 0 {
-		baud = serial.FastSpeed
-	}
-
 	d := &debugged{elf: f.elf}
 	var prog *serial.Program
 	if f.start != gdbserver.StartAttach && (given || f.start != gdbserver.StartRDB) {
@@ -453,27 +438,14 @@ func (f *debugFlags) debugSerial(cmd *cobra.Command, arg string, given bool) err
 		}
 	}
 
-	port, err := serial.Open(device, baud)
+	// A program the clean monitor runs is reset by the Control-C that
+	// finding the speed sends, so attach takes the speed a session leaves.
+	attach := f.start == gdbserver.StartAttach
+	port, device, baud, err := openConsole(ctx, f.port, f.baud, f.raise && !attach, !attach)
 	if err != nil {
 		return err
 	}
 	defer port.Close()
-	if detect {
-		if baud, err = port.DetectSpeed(ctx); err != nil {
-			return err
-		}
-	}
-	if f.raise && baud < serial.FastSpeed && f.start != gdbserver.StartAttach {
-		fmt.Fprintf(os.Stderr, "yaroze: raising the line from %d to %d bps for the session\n", baud, serial.FastSpeed)
-		mon, err := serial.NewMonitor(ctx, port)
-		if err != nil {
-			return err
-		}
-		if err := mon.RaiseSpeed(ctx, serial.FastSpeed); err != nil {
-			return err
-		}
-		baud = serial.FastSpeed
-	}
 	if prog != nil {
 		fmt.Fprintf(os.Stderr, "yaroze: uploading to %s at %d bps\n", device, baud)
 	}
@@ -498,6 +470,49 @@ func (f *debugFlags) debugSerial(cmd *cobra.Command, arg string, given bool) err
 		fmt.Fprintln(os.Stderr, "yaroze: the console is back at the clean monitor's prompt")
 	}
 	return err
+}
+
+// openConsole opens the serial device a console's monitor is on, as
+// --port names it, DEVICE or DEVICE,BAUD, at the speed baud if that is not
+// 0. With no speed given it is found by asking the monitor, if detect
+// allows, which sends the monitor a Control-C, and is otherwise taken to be
+// 115200 bps. With raise, a slower line is raised to that for the session.
+// It returns the port, the device's name and the speed.
+func openConsole(ctx context.Context, name string, baud int, raise, detect bool) (*serial.Port, string, int, error) {
+	device := name
+	if dev, b, ok := strings.Cut(name, ","); ok {
+		device = dev
+		if n, err := strconv.Atoi(b); err == nil && baud == 0 {
+			baud = n
+		}
+	}
+	detect = detect && baud == 0
+	if baud == 0 {
+		baud = serial.FastSpeed
+	}
+	port, err := serial.Open(device, baud)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	if detect {
+		if baud, err = port.DetectSpeed(ctx); err != nil {
+			port.Close()
+			return nil, "", 0, err
+		}
+	}
+	if raise && baud < serial.FastSpeed {
+		fmt.Fprintf(os.Stderr, "yaroze: raising the line from %d to %d bps for the session\n", baud, serial.FastSpeed)
+		mon, err := serial.NewMonitor(ctx, port)
+		if err == nil {
+			err = mon.RaiseSpeed(ctx, serial.FastSpeed)
+		}
+		if err != nil {
+			port.Close()
+			return nil, "", 0, err
+		}
+		baud = serial.FastSpeed
+	}
+	return port, device, baud, nil
 }
 
 // debugELFOf writes the ELF with DWARF for the ECOFF program at path, whose
