@@ -20,6 +20,10 @@
 // debugger has two packets of its own beyond that gdb's: one sets the CPU's
 // data breakpoint, and one works a sampling profiler (prof.go).
 //
+// A fault in the monitor's own code, as a dump of an address nothing
+// answers at makes, is reported and starts the monitor again at its
+// prompt. A program's fault stops it for the remote debugger.
+//
 // It lives where the boot disc's monitor does, between the resident library
 // and the program, at 80068000, which target.json links it at, with its
 // heap below 80090000, and goes onto a disc with the library:
@@ -70,6 +74,9 @@ func main() {
 	line.open(savedBaud)
 	profEnd()
 	installHook()
+	// From here a fault in the monitor's own code comes back to the prompt
+	// (monitorFault), where the kernel's handler would stop the console.
+	installVector()
 	con.restarted()
 	line.puts("\r\nConnected CIP ver2.0\r\nCommunication baud rate ")
 	line.putDecimal(savedBaud)

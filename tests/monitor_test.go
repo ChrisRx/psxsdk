@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -581,4 +582,54 @@ func TestMonitorPadWake(t *testing.T) {
 	assert.Equal(t, 0, status(), "the screen saver")
 	m.Hold(1, emu.ButtonStart, 5)
 	assert.Equal(t, true, status() > 0, "the console again")
+}
+
+// TestMonitorFault has our monitor run a user command whose code loads a
+// word from an odd address, the fault a dump of an address nothing answers
+// at makes on a console: the monitor says so and starts again at its
+// prompt, with its commands and a program's run as they were. Sony's stops
+// there for the reset button.
+func TestMonitorFault(t *testing.T) {
+	parallel(t)
+	m, port, mon := ourMonitor(t, emutest.AllowFaults())
+	m.Bus.Write32(0x80100020, 0x8c020001) // lw v0, 1(zero)
+	assert.Equal(t, "", command(t, port, "ac boom 80100020"))
+	reply := command(t, port, "boom")
+	assert.Equal(t, "\r\nAdEL exception at 80100020 in the monitor, which starts again\r\n"+
+		"\r\nConnected CIP ver2.0\r\nCommunication baud rate 115200 bps\r\nOK\r\n", reply)
+	assert.Equal(t, "epc=00000000\r\n", command(t, port, "dr epc"))
+
+	// A second fault is taken the same way.
+	command(t, port, "ac boom 80100020")
+	assert.Equal(t, true, strings.Contains(command(t, port, "boom"), "AdEL exception at 80100020"))
+
+	// A program runs after it, and prints.
+	assert.NoError(t, mon.LoadFile(t.Context(), serialProgram(t, "print")))
+	assert.NoError(t, mon.Run(t.Context()))
+	_, err := port.ReadUntil(t.Context(), "second 2")
+	assert.NoError(t, err)
+}
+
+// TestMonitorFaultStopped has a program fault on our monitor, which stops
+// it for the remote debugger, with no host there for the stop: a host that
+// comes later has its first request answered, and can send the console
+// back to the monitor.
+func TestMonitorFaultStopped(t *testing.T) {
+	parallel(t)
+	_, port, mon := ourMonitor(t, emutest.AllowFaults())
+	ctx := t.Context()
+	assert.NoError(t, mon.LoadFile(ctx, serialProgram(t, "crash")))
+	assert.NoError(t, mon.Run(ctx))
+	_, err := port.ReadUntil(ctx, "crashing\r\r\n")
+	assert.NoError(t, err)
+	// The stop's packet, which nothing answers.
+	_, err = port.ReadUntil(ctx, "HSs")
+	assert.NoError(t, err)
+
+	d := serial.NewDebugger(port)
+	r, err := d.Request(ctx, serial.HSSPacket{Code: serial.HSSQuery})
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	assert.Equal(t, uint32(10), binary.LittleEndian.Uint32(r.Data), "the signal of an address error")
 }

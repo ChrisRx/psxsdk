@@ -40,6 +40,12 @@ func run(pc, gp, sp uint32) {
 	}
 }
 
+// startAddr returns the address of the monitor's own startup, which run
+// goes back to after a program.
+func startAddr() uint32 {
+	return uint32(device.AsmFull("lui {}, %hi(_start)\n\taddiu {}, {}, %lo(_start)", nil))
+}
+
 // funcAddr returns the address of f's code. A func value is its context
 // and the code's address, and the code takes the context as an extra last
 // argument, which the kernel's callers leave as whatever is in the
