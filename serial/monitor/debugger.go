@@ -1,6 +1,9 @@
 package main
 
-import "go.chrisrx.dev/psx/internal/volatile"
+import (
+	"go.chrisrx.dev/psx/internal/volatile"
+	"go.chrisrx.dev/psx/yaroze"
+)
 
 // rdb: the remote debugger, which the Net Yaroze's gdb drives with its
 // "target hss", over the serial line, in HSS packets: a 12-byte header,
@@ -128,7 +131,7 @@ func debugStopped() {
 			b.set = false
 		}
 	}
-	flushCache()
+	flushCode()
 	switch dbgRegs[dbgCause] >> 2 & 31 {
 	case 0: // an interrupt, stopped by the host's Control-B (installVector)
 		dbgSignal = 2
@@ -213,7 +216,7 @@ func debugLoop() {
 			for written < len(data) && poke(addr+uint32(written), data[written]) {
 				written++
 			}
-			flushCache()
+			flushCode()
 			if written < len(data) {
 				hssFail(addr + uint32(written))
 				break
@@ -243,6 +246,35 @@ func debugLoop() {
 			hssPut(hssUnimp, 0, nil)
 		}
 	}
+}
+
+// dmaPatience is how many times flushCode looks at the DMA channels before
+// it goes on regardless, a fraction of a second: a transfer that waits for
+// a device that never asks for more would otherwise hold the debugger.
+const dmaPatience = 100000
+
+// dmaBusy reports whether one of the seven DMA channels has a transfer
+// under way, as bit 24 of its control register says.
+func dmaBusy() bool {
+	for n := uintptr(0); n < 7; n++ {
+		if volatile.LoadUint32((*uint32)(yaroze.Pointer(0x1f801088+0x10*n)))&(1<<24) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// flushCode empties the instruction cache, so that code written to RAM is
+// what runs, once no DMA transfer is under way. On a console the BIOS's
+// FlushCache faulted when it was called during one: a breakpoint reached
+// just after the library sent the GPU a frame's ordering table took a
+// reserved instruction exception at the flush's instruction that isolates
+// the cache, in every stop that found a channel busy and in no other. An
+// emulator whose transfers take no time never shows it.
+func flushCode() {
+	for i := 0; i < dmaPatience && dmaBusy(); i++ {
+	}
+	flushCache()
 }
 
 // hssFail answers a request for memory that nothing answered at, at addr:
@@ -293,7 +325,7 @@ func plantStep() {
 	pc := dbgRegs[dbgEPC]
 	w, ok := peekWord(pc)
 	if !ok || pc&3 != 0 {
-		flushCache()
+		flushCode()
 		return
 	}
 	op, rs := w>>26, w>>21&31
@@ -320,7 +352,7 @@ func plantStep() {
 			set        bool
 		}{a, orig, true}
 	}
-	flushCache()
+	flushCode()
 }
 
 func putWord(b []byte, v uint32) {
