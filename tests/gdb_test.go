@@ -569,6 +569,8 @@ func TestGDBECOFF(t *testing.T) {
 		"finish",
 		"next",
 		"info symbol $pc",
+		"break move",
+		"continue",
 		"kill",
 	}, "")
 	t.Log(out)
@@ -583,6 +585,8 @@ func TestGDBECOFF(t *testing.T) {
 		"in tick (n=", ") at steps.c:35",
 		"in main () at steps.c:45",
 		"tick (n=", ") at steps.c:36",
+		// A pointer to a static is named after it.
+		"move (b=0x", " <ball>)",
 	})
 	assert.Equal(t, false, strings.Contains(out, "can't find the start of the function"), out)
 }
