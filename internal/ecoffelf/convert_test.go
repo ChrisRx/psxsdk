@@ -97,6 +97,12 @@ func TestSymbols(t *testing.T) {
 	}
 	assert.Equal(t, elf.STT_OBJECT, elf.ST_TYPE(byName["ball"].Info))
 	assert.Equal(t, elf.STB_LOCAL, elf.ST_BIND(byName["ball"].Info))
+	// ball is the last thing in .data, and has its size, four ints, for a
+	// debugger to name a pointer to it after it; the linker's _etext at the
+	// same address is a label.
+	assert.Equal(t, uint64(16), byName["ball"].Size)
+	assert.Equal(t, elf.STT_NOTYPE, elf.ST_TYPE(byName["_etext"].Info))
+	assert.Equal(t, elf.STT_NOTYPE, elf.ST_TYPE(byName["etext"].Info))
 }
 
 // TestLines checks the line table: each line of tick is at an address in

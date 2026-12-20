@@ -156,7 +156,7 @@ func Convert(f *ecoff.File) ([]byte, error) {
 				if s.IsStab() || s.Type != ecoff.ST_STATIC || !isData(s.StorageClass) {
 					continue
 				}
-				out.symbols = append(out.symbols, symbol{name: s.Name, value: s.Value, typ: elf.STT_OBJECT, bind: elf.STB_LOCAL, section: sectionAt(s.Value)})
+				out.symbols = append(out.symbols, dataSymbol(s.Name, s.Value, elf.STB_LOCAL, sectionAt(s.Value)))
 			}
 		}
 	}
@@ -201,10 +201,10 @@ func Convert(f *ecoff.File) ([]byte, error) {
 			}
 			out.symbols = append(out.symbols, sym)
 		case isData(s.StorageClass):
-			out.symbols = append(out.symbols, symbol{name: s.Name, value: s.Value, typ: elf.STT_OBJECT, bind: elf.STB_GLOBAL, section: sectionAt(s.Value)})
+			out.symbols = append(out.symbols, dataSymbol(s.Name, s.Value, elf.STB_GLOBAL, sectionAt(s.Value)))
 		}
 	}
-	sizeFromNext(out.symbols)
+	sizeFromNext(out.symbols, out.sections)
 
 	// The SDK's startup code has no procedure, but is where the program
 	// starts: frame information for it alone ends a backtrace there. It is
@@ -256,7 +256,22 @@ func hasFunc(syms []symbol, name string, addr uint32) bool {
 
 // sizeFromNext gives each symbol in a loaded section without a size the
 // distance to the next symbol after it in the same section.
-func sizeFromNext(syms []symbol) {
+// dataSymbol is a symbol for data named name at value, or for a linker
+// marker, such as _etext at the start of the data, a label: a debugger
+// names an address after an object there, and the marker must not be the
+// one it picks.
+func dataSymbol(name string, value uint32, bind elf.SymBind, section int) symbol {
+	if linkerMarkers[name] {
+		return symbol{name: name, value: value, typ: elf.STT_NOTYPE, bind: elf.STB_LOCAL, section: section}
+	}
+	return symbol{name: name, value: value, typ: elf.STT_OBJECT, bind: bind, section: section}
+}
+
+// sizeFromNext sizes each symbol with none from the next at a higher
+// address in its section, or the end of the section for the last there: a
+// debugger names a pointer into data only after an object with a size that
+// covers it. Labels keep no size.
+func sizeFromNext(syms []symbol, sections []*section) {
 	order := make([]int, len(syms))
 	for i := range order {
 		order[i] = i
@@ -264,13 +279,23 @@ func sizeFromNext(syms []symbol) {
 	slices.SortFunc(order, func(a, b int) int { return cmp.Compare(syms[a].value, syms[b].value) })
 	for k, i := range order {
 		s := &syms[i]
-		if s.size != 0 || s.section == int(elf.SHN_ABS) {
+		if s.size != 0 || s.section == int(elf.SHN_ABS) || s.typ == elf.STT_NOTYPE {
 			continue
 		}
 		for _, j := range order[k+1:] {
 			if syms[j].section == s.section && syms[j].value > s.value {
 				s.size = syms[j].value - s.value
 				break
+			}
+		}
+		if s.size != 0 {
+			continue
+		}
+		for _, sec := range sections {
+			if sec.index == s.section {
+				if end := sec.addr + max(uint32(len(sec.data)), sec.size); end > s.value {
+					s.size = end - s.value
+				}
 			}
 		}
 	}
