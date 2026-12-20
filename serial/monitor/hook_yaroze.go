@@ -185,6 +185,33 @@ var (
 	resumeCode = [64]uint32{1}
 )
 
+// access is the code the debugger reads and writes the program's memory
+// with, a byte at a time (peek, poke), which installVector writes: a load
+// and a return, a store and a return of 0, and then where the exception
+// handler sends a fault in either, which returns -1. The host may ask for
+// memory at an address nothing answers at, and that is its mistake to be
+// told of, not a fault of the monitor's. In .data, as vector is.
+var access = [8]uint32{1}
+
+// Where each part of access is, in instructions.
+const (
+	accessPeek = 0
+	accessPoke = 3
+	accessFail = 6
+)
+
+// peek reads the byte at addr, and reports whether anything answered
+// there.
+func peek(addr uint32) (byte, bool) {
+	v := call1(uint32(uintptr(unsafe.Pointer(&access)))+4*accessPeek, addr)
+	return byte(v), v >= 0
+}
+
+// poke writes the byte at addr, and reports whether anything took it.
+func poke(addr uint32, b byte) bool {
+	return call2(uint32(uintptr(unsafe.Pointer(&access)))+4*accessPoke, addr, uint32(b)) == 0
+}
+
 // savedRegs are the general registers the handler saves and the resume code
 // loads, all but zero and k0 and k1, which the handler and the kernel's own
 // use.
@@ -220,7 +247,8 @@ func isWatching() bool { return volatile.LoadUint32(&watching) != 0 }
 // read its memory and let it go on, with the interrupt still waiting for the
 // kernel. Any other byte is dropped. Anything else, a break or a fault, stops
 // the program: its registers are saved in dbgRegs, and debugStopped runs on
-// dbgStack.
+// dbgStack. A fault in the debugger's own reading or writing of memory, at
+// one of access's two instructions, goes back to the debugger instead.
 //
 // While the profiler samples (prof.go), root counter 2's interrupt is its
 // own: the program's registers are saved in profRegs, profSample counts
@@ -238,6 +266,15 @@ func installVector() {
 		a.emit(addiu(k1, zero, 8<<2))
 		a.branch(beq, k0, k1, "kernel")
 		a.label("stop")
+		// A fault at access's load or its store goes back to the debugger
+		// as a failure, at accessFail.
+		code := uint32(uintptr(unsafe.Pointer(&access)))
+		a.emit(mfc0(k0, cop0EPC), nop)
+		a.la(k1, code)
+		a.emit(subu(k0, k0, k1), sltiu(k0, k0, 4*accessFail))
+		a.branch(beq, k0, zero, "fault")
+		a.emit(addiu(k1, k1, 4*accessFail), jr(k1), rfe)
+		a.label("fault")
 		regs := uint32(uintptr(unsafe.Pointer(&dbgRegs)))
 		a.emit(lui(k0, (regs+0x8000)>>16), addiu(k0, k0, int32(int16(regs))))
 		savedRegs(func(r uint32) { a.emit(sw(r, k0, int32(4*r))) })
@@ -294,6 +331,11 @@ func installVector() {
 			a.emit(volatile.LoadUint32(&stub[i]))
 		}
 		a.resolve()
+
+		b := asm{code: access[:]}
+		b.emit(lbu(v0, a0, 0), jr(ra), nop)
+		b.emit(sb(a1, a0, 0), jr(ra), addu(v0, zero, zero))
+		b.emit(jr(ra), addiu(v0, zero, -1))
 
 		volatile.StoreUint32(&stub[0], lui(k0, (to+0x8000)>>16))
 		volatile.StoreUint32(&stub[1], addiu(k0, k0, int32(int16(to))))

@@ -22,7 +22,7 @@ const (
 	HSSAck    = 0
 	HSSNak    = 1
 	HSSOK     = 2  // a request's reply, with its data
-	HSSNG     = 3  // a request failed, with a word saying why
+	HSSNG     = 3  // a request failed, with a word saying why: from the clean monitor, the address nothing answered at
 	HSSRdReg  = 4  // the register numbered by the address
 	HSSWrReg  = 5  // the register numbered by the address set to the word in the data
 	HSSRdMem  = 6  // the data's word of bytes at the address
