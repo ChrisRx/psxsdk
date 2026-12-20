@@ -57,6 +57,18 @@ func (m *Machine) SetDrawTime(on bool) {
 	m.gpu.time.until = 0
 }
 
+// SetBusErrors sets whether a load or a store at an address nothing is
+// mapped at takes a bus error, as it does on a console at most such
+// addresses, where it otherwise reads 0 or is dropped. It is off unless a
+// test of how a bus error is handled turns it on: the map here has gaps a
+// console's has not, which a BIOS's startup reads.
+func (m *Machine) SetBusErrors(on bool) {
+	m.CPU.NoMemory = nil
+	if on {
+		m.CPU.NoMemory = func(addr uint32) bool { return !m.Bus.Mapped(addr) }
+	}
+}
+
 // GPUDrawing reports whether, under SetDrawTime, the GPU is still drawing.
 func (m *Machine) GPUDrawing() bool { return m.gpu.drawing() }
 
