@@ -376,7 +376,7 @@ func start() {
 	con.setState(stateRun)
 	setWatching(1)
 	installVector()
-	flushCache()
+	flushCode()
 	volatile.StoreUint32(&running, 1)
 	run(regs[regEPC], regs[regGP], sp)
 }
@@ -488,7 +488,7 @@ func binaryRead() {
 // end ends a binary session, once what was written is where the CPU will
 // fetch it.
 func end() {
-	flushCache()
+	flushCode()
 	con.endUpload()
 	line.puts("end binary\r")
 }

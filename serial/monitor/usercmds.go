@@ -34,7 +34,7 @@ func kernelB(slot int, fn, a0 uint32) int32 {
 	t := &thunks[slot]
 	if t[3] != addiu(t1, zero, int32(fn)) {
 		*t = [4]uint32{lui(t0, 0x8000), addiu(t0, t0, 0xb0), jr(t0), addiu(t1, zero, int32(fn))}
-		flushCache()
+		flushCode()
 	}
 	return call1(uint32(uintptr(unsafe.Pointer(t))), a0)
 }

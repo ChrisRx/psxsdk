@@ -174,7 +174,7 @@ func installHook() {
 	volatile.StoreUint32(&stub[1], addiu(t0, t0, int32(int16(to))))
 	volatile.StoreUint32(&stub[2], jr(t0))
 	volatile.StoreUint32(&stub[3], nop)
-	flushCache()
+	flushCode()
 }
 
 // vector is the debugger's exception handler, which installVector points
@@ -352,7 +352,7 @@ func installVector() {
 	a.emit(lw(k1, k0, 4*dbgHI), nop, mthi(k1), lw(k1, k0, 4*dbgLO), nop, mtlo(k1))
 	savedRegs(func(r uint32) { a.emit(lw(r, k0, int32(4*r))) })
 	a.emit(lw(k1, k0, 4*dbgEPC), nop, jr(k1), rfe)
-	flushCache()
+	flushCode()
 }
 
 // installDebugVector points the debug exception's vector, 40h, which a
@@ -365,7 +365,7 @@ func installDebugVector() {
 	volatile.StoreUint32(&stub[1], addiu(k0, k0, int32(int16(to))))
 	volatile.StoreUint32(&stub[2], jr(k0))
 	volatile.StoreUint32(&stub[3], nop)
-	flushCache()
+	flushCode()
 }
 
 // The CPU's breakpoint registers in COP0: BDA, the data breakpoint's
