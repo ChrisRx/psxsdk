@@ -122,7 +122,8 @@ What a profile cannot see:
 }
 
 // The slowest and fastest root counter 2 samples: the counter is 16 bits
-// of the system clock's eighth, and a sample costs some 400 cycles.
+// of the system clock's eighth, and a sample costs some 1,000 cycles on a
+// console.
 const (
 	slowestRate = 65
 	fastestRate = 8000
