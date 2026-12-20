@@ -78,7 +78,8 @@ type Machine struct {
 	noSpin bool
 
 	// breaks is the breakpoints set (see breaks.go).
-	breaks breaks
+	breaks  breaks
+	watches watches
 
 	// log is where the machine logs, if anywhere; log.go says what it
 	// logs. syms names addresses in it, and stuckAt is where the CPU was
@@ -475,6 +476,13 @@ func (m *Machine) run(n, frames uint64) (uint64, error) {
 	if breaking {
 		k.Breaks = &m.breaks.set
 	}
+	c.WatchRead, c.WatchWrite = nil, nil
+	if m.watches.read.Len() > 0 {
+		c.WatchRead = &m.watches.read
+	}
+	if m.watches.write.Len() > 0 {
+		c.WatchWrite = &m.watches.write
+	}
 	// A stop is only being resumed while the CPU is still where it was.
 	if m.breaks.resuming && c.PC != m.breaks.resumeAt {
 		m.breaks.resuming = false
@@ -523,6 +531,9 @@ func (m *Machine) run(n, frames uint64) (uint64, error) {
 			m.hooked()
 		}
 		if breaking && k.Breaks.Has(c.PC) && m.atBreak() {
+			return i, ErrBreak
+		}
+		if c.Watched.Hit {
 			return i, ErrBreak
 		}
 
@@ -576,6 +587,9 @@ func (m *Machine) run(n, frames uint64) (uint64, error) {
 		if m.fail.err != nil {
 			return i, m.fail.take()
 		}
+	}
+	if c.Watched.Hit {
+		return i, ErrBreak
 	}
 	return i, nil
 }

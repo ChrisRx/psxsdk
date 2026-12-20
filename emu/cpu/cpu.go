@@ -84,6 +84,17 @@ type CPU struct {
 	COP0   [16]uint32
 	GTE    GTE
 
+	// WatchRead and WatchWrite are the words of RAM whose loads and stores
+	// a debugger watches, or nil for none, which costs a load or a store
+	// only a test of the pointer. An access to one is noted in Watched,
+	// and Run stops after the instruction that made it.
+	WatchRead, WatchWrite *Breaks
+	Watched               Watch
+
+	// dataBreak says the CPU's own data breakpoint is on (DCIC, BDA and
+	// BDAM), which updateDataBreak works out when mtc0 writes one of them.
+	dataBreak bool
+
 	// PC is the next instruction to fetch and NextPC the one after it,
 	// which a jump or branch changes to make its delay slot.
 	PC, NextPC uint32
@@ -403,7 +414,13 @@ func (c *CPU) Run(n uint64, k *Clock) uint64 {
 					c.exception(ExcAdEL)
 					break
 				}
+				if c.dataBreak && c.dataBreakHit(addr, false) {
+					break
+				}
 				c.loadD = t
+				if c.WatchRead != nil {
+					c.watch(c.WatchRead, addr, false)
+				}
 				if a, ok := c.window.inWindow(addr); ok {
 					// Read here rather than in a function, which wasm would
 					// not inline.
@@ -450,6 +467,12 @@ func (c *CPU) Run(n uint64, k *Clock) uint64 {
 					c.exception(ExcAdES)
 					break
 				}
+				if c.dataBreak && c.dataBreakHit(addr, true) {
+					break
+				}
+				if c.WatchWrite != nil {
+					c.watch(c.WatchWrite, addr, true)
+				}
 				if a, ok := c.window.inWindow(addr); ok {
 					*c.window.Charge = c.window.Delay
 					m := c.window.Mem[a&uint32(len(c.window.Mem)-1):]
@@ -490,7 +513,7 @@ func (c *CPU) Run(n uint64, k *Clock) uint64 {
 		video := float32(*k.Video + float32(float32(c.LastCycles)*k.VideoRate))
 		if c.TotalCycles >= due || video >= *k.VideoEdge || i >= stepsDue || *k.Wake ||
 			k.Hooked && c.PC&k.HookMask == k.Hook ||
-			k.Breaks != nil && k.Breaks.Has(c.PC) {
+			k.Breaks != nil && k.Breaks.Has(c.PC) || c.Watched.Hit {
 			break
 		}
 		*k.Video = video

@@ -55,3 +55,83 @@ func (b *Breaks) Has(addr uint32) bool {
 
 // Len returns how many addresses are in the set.
 func (b *Breaks) Len() int { return b.n }
+
+// A Watch is an access to a watched word of RAM (CPU.WatchRead and
+// WatchWrite): the address the instruction read or wrote, whether it wrote,
+// and Hit, set until the machine takes it.
+type Watch struct {
+	Addr  uint32
+	Write bool
+	Hit   bool
+}
+
+// watch notes an access to addr if it is in set.
+func (c *CPU) watch(set *Breaks, addr uint32, write bool) {
+	if set.Has(addr) {
+		c.Watched = Watch{Addr: addr, Write: write, Hit: true}
+	}
+}
+
+// watchLoad and watchStore are watch for the loads and stores outside Run's
+// own: the unaligned ones and the GTE's.
+func (c *CPU) watchLoad(addr uint32) {
+	if c.WatchRead != nil {
+		c.watch(c.WatchRead, addr, false)
+	}
+}
+
+func (c *CPU) watchStore(addr uint32) {
+	if c.WatchWrite != nil {
+		c.watch(c.WatchWrite, addr, true)
+	}
+}
+
+// The bits of DCIC, the CPU's breakpoint control, that its data breakpoint
+// uses: what the CPU sets on a break, and what turns the breakpoint on.
+const (
+	dcicAnyBreak   = 1 << 0
+	dcicDataBreak  = 1 << 2
+	dcicDataRead   = 1 << 3
+	dcicDataWrite  = 1 << 4
+	dcicSuper      = 1 << 23 // turns on bits 24 to 29
+	dcicDataOn     = 1 << 25 // a data access breakpoint
+	dcicOnRead     = 1 << 26
+	dcicOnWrite    = 1 << 27
+	dcicMaster     = 1 << 31 // turns on bits 24 to 27
+	dcicDataEnable = dcicSuper | dcicDataOn | dcicMaster
+)
+
+// updateDataBreak works out whether the data breakpoint is on, as DCIC,
+// BDA and BDAM say: with a mask of none it never matches.
+func (c *CPU) updateDataBreak() {
+	d := c.COP0[DCIC]
+	c.dataBreak = d&dcicDataEnable == dcicDataEnable && d&(dcicOnRead|dcicOnWrite) != 0 && c.COP0[BDAM] != 0
+}
+
+// dataBreakHit reports whether the data breakpoint stops a load or a store
+// at addr, which matches when ((addr XOR BDA) AND BDAM) is 0, and if so
+// takes its exception in place of the access: DCIC notes the break, the
+// cause is 09h, as for a break instruction, EPC is the instruction, and the
+// CPU goes to 80000040h, or BFC00140h with BEV set. The access itself is
+// not made: a debugger stops before it, and the instruction runs again
+// when the program goes on.
+func (c *CPU) dataBreakHit(addr uint32, write bool) bool {
+	d := c.COP0[DCIC]
+	on := uint32(dcicOnRead)
+	status := uint32(dcicDataRead)
+	if write {
+		on, status = dcicOnWrite, dcicDataWrite
+	}
+	if d&on == 0 || (addr^c.COP0[BDA])&c.COP0[BDAM] != 0 {
+		return false
+	}
+	c.COP0[DCIC] = d | dcicAnyBreak | dcicDataBreak | status
+	c.exception(ExcBp)
+	if c.COP0[SR]&srBEV != 0 {
+		c.PC = 0xbfc00140
+	} else {
+		c.PC = 0x80000040
+	}
+	c.NextPC = c.PC + 4
+	return true
+}
