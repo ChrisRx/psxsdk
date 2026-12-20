@@ -93,13 +93,19 @@ const (
 	dcicDataBreak  = 1 << 2
 	dcicDataRead   = 1 << 3
 	dcicDataWrite  = 1 << 4
-	dcicSuper      = 1 << 23 // turns on bits 24 to 29
+	dcicDebug      = 1 << 23 // turns on bits 24 to 31
 	dcicDataOn     = 1 << 25 // a data access breakpoint
 	dcicOnRead     = 1 << 26
 	dcicOnWrite    = 1 << 27
-	dcicMaster     = 1 << 31 // turns on bits 24 to 27
-	dcicDataEnable = dcicSuper | dcicDataOn | dcicMaster
+	dcicKernel     = 1 << 29 // breaks in kernel mode
+	dcicUser       = 1 << 30 // breaks in user mode
+	dcicTrap       = 1 << 31 // a break takes the debug exception
+	dcicDataEnable = dcicDebug | dcicDataOn | dcicTrap
 )
+
+// srKUc is the status register's bit for user mode. A console's programs
+// run in kernel mode, with it clear.
+const srKUc = 1 << 1
 
 // updateDataBreak works out whether the data breakpoint is on, as DCIC,
 // BDA and BDAM say: with a mask of none it never matches.
@@ -115,6 +121,10 @@ func (c *CPU) updateDataBreak() {
 // CPU goes to 80000040h, or BFC00140h with BEV set. The access itself is
 // not made: a debugger stops before it, and the instruction runs again
 // when the program goes on.
+//
+// The breakpoint is for the mode the CPU is in only if DCIC says so, with
+// one bit for kernel mode and one for user mode: a debugger that sets
+// neither stops nothing.
 func (c *CPU) dataBreakHit(addr uint32, write bool) bool {
 	d := c.COP0[DCIC]
 	on := uint32(dcicOnRead)
@@ -122,7 +132,11 @@ func (c *CPU) dataBreakHit(addr uint32, write bool) bool {
 	if write {
 		on, status = dcicOnWrite, dcicDataWrite
 	}
-	if d&on == 0 || (addr^c.COP0[BDA])&c.COP0[BDAM] != 0 {
+	mode := uint32(dcicKernel)
+	if c.COP0[SR]&srKUc != 0 {
+		mode = dcicUser
+	}
+	if d&on == 0 || d&mode == 0 || (addr^c.COP0[BDA])&c.COP0[BDAM] != 0 {
 		return false
 	}
 	c.COP0[DCIC] = d | dcicAnyBreak | dcicDataBreak | status

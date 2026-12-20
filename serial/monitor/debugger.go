@@ -462,7 +462,7 @@ func sendChar(c byte) {
 // reads, writes or both.
 const (
 	dcicDataBreak = 1 << 2
-	dcicOn        = 1<<31 | 1<<23 | 1<<25 // master, super-master, data
+	dcicOn        = 1<<31 | 1<<30 | 1<<29 | 1<<23 | 1<<25 // trap, user and kernel mode, debug, data
 	dcicOnRead    = 1 << 26
 	dcicOnWrite   = 1 << 27
 )
