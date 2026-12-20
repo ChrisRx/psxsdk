@@ -291,3 +291,60 @@ func (c *dapClient) wait(match func(dap.Message) bool) dap.Message {
 		}
 	}
 }
+
+// TestLibraryELF gives the debugger the clean library's functions for a
+// program built over the library only when the clean image is the one in
+// memory, and never for Sony's or another.
+func TestLibraryELF(t *testing.T) {
+	builds := filepath.Join(cmp.Or(os.Getenv("PSX_DISCS"), "../../../.build"), "debug")
+	resident, err := filepath.Abs(filepath.Join(builds, "steps-resident.elf"))
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	if _, err := os.Stat(resident); err != nil {
+		t.Skipf("no build of steps-resident (task build:debug): %v", err)
+	}
+	static := filepath.Join(builds, "steps.elf")
+
+	m, err := emu.New(openbios.Image)
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	libps, err := link.Libps()
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+	for _, s := range libps.Sections {
+		for i, b := range s.Data {
+			m.Bus.Write8(s.Addr+uint32(i), b)
+		}
+	}
+	e := gdbserver.NewEmulator(m)
+	ctx := t.Context()
+
+	// The clean image in memory: a copy with its functions.
+	path, done, err := libraryELF(ctx, e, resident)
+	assert.NoError(t, err)
+	assert.Equal(t, true, path != resident)
+	f, err := elf.Open(path)
+	if assert.NoError(t, err) {
+		assert.Equal(t, true, f.Section(".libps") != nil)
+		f.Close()
+	}
+	done()
+	_, err = os.Stat(path)
+	assert.Equal(t, true, os.IsNotExist(err), "removed at the end")
+
+	// A program with the library linked in has nothing to add.
+	if _, err := os.Stat(static); err == nil {
+		path, _, err = libraryELF(ctx, e, static)
+		assert.NoError(t, err)
+		assert.Equal(t, static, path)
+	}
+
+	// Another library in memory, such as Sony's: the ELF as it is.
+	m.Bus.Write8(link.LibraryStart+100, m.Bus.Read8(link.LibraryStart+100)^1)
+	path, _, err = libraryELF(ctx, e, resident)
+	assert.NoError(t, err)
+	assert.Equal(t, resident, path)
+}

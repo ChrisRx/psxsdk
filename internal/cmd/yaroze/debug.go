@@ -255,6 +255,16 @@ func (f *debugFlags) serve(ctx context.Context, t gdbserver.Target, d *debugged,
 		return err
 	}
 	defer l.Close()
+	// The clean library's functions, for backtraces through it, when it is
+	// the one in memory.
+	if elf, done, err := libraryELF(ctx, t, d.elf); err != nil {
+		return err
+	} else if elf != d.elf {
+		defer done()
+		copied := *d
+		copied.elf = elf
+		d = &copied
+	}
 	s := gdbserver.New(t)
 	// GDB or Delve here is the whole session: when it goes, by quit or
 	// detach, a console goes back to its monitor. With --serve the
@@ -559,4 +569,52 @@ func (f *debugFlags) serveDelve(ctx context.Context, s *gdbserver.Server, l net.
 		err = serr
 	}
 	return err
+}
+
+// libraryProbe is how much of the library's memory libraryELF compares
+// with the clean image's: enough that no other library starts the same.
+const libraryProbe = 256
+
+// libraryELF returns the ELF the debugger reads for a program built over the
+// resident library (ecoffelf.OverLibrary): elf itself, or, when the library
+// in t's memory is the clean image built in, a copy of elf with the image's
+// functions (ecoffelf.LibrarySymbols), for this session only, which done
+// removes. Under Sony's library the debugger gets elf as it is, with no
+// names for the library's functions: internal/libps/CLEANROOM.md keeps
+// those out of reach of anyone who writes the clean one.
+func libraryELF(ctx context.Context, t gdbserver.Target, elf string) (string, func(), error) {
+	none := func() {}
+	if elf == "" {
+		return elf, none, nil
+	}
+	data, err := os.ReadFile(elf)
+	if err != nil || !ecoffelf.OverLibrary(data) {
+		return elf, none, nil
+	}
+	funcs, err := link.LibraryFuncs()
+	if err != nil || len(funcs) == 0 {
+		return elf, none, err
+	}
+	mem, err := t.ReadMemory(ctx, link.LibraryStart, libraryProbe)
+	if err != nil || !link.IsLibrary(mem) {
+		return elf, none, nil
+	}
+	fs := make([]ecoffelf.Func, len(funcs))
+	for i, f := range funcs {
+		fs[i] = ecoffelf.Func{Name: f.Name, Addr: f.Addr, Size: f.Size}
+	}
+	out, err := ecoffelf.LibrarySymbols(data, fs)
+	if err != nil {
+		return elf, none, err
+	}
+	dir, err := os.MkdirTemp("", "yaroze-debug-")
+	if err != nil {
+		return elf, none, err
+	}
+	path := filepath.Join(dir, filepath.Base(elf))
+	if err := os.WriteFile(path, out, 0o644); err != nil {
+		os.RemoveAll(dir)
+		return elf, none, err
+	}
+	return path, func() { os.RemoveAll(dir) }, nil
 }

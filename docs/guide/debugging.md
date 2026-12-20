@@ -256,7 +256,7 @@ GDB's usual commands work: `next` and `step` by lines, `stepi` by instructions, 
 
 `-O0` keeps every variable where the debugging information says it is. At `-O2`, the default of both Makefiles, GCC moves code around: the current GCC inlines `move` into `main`, so `break move` stops at its lines inside `main`, and GCC 2.95.3 says a variable is in its register for the whole function, so in places a variable reads what the register holds at the time.
 
-`break VSync` stops in the library in a program from GCC 2.95.3. A program from the current GCC has the library's names with no type, which GDB does not break on by name: `break *&VSync` does, at its address.
+A C program runs over the library in memory, and where that is the clean library built into `yaroze`, as in the emulator, GDB has its functions: `break VSync` stops in it, and a backtrace from inside it reaches the program. Over another library, such as the Net Yaroze boot disc's on a console, the program has only the library's names, with no type, which GDB does not break on by name: `break *&VSync` does, at its address.
 
 ## Another debugger
 
@@ -288,7 +288,7 @@ go tool yaroze debug --port /dev/ttyUSB0
   - Set the breakpoints before `continue`. The debugger's prompt comes back only when the program reaches one or faults.
   - Control-C cannot stop the program. Pressing it twice within half a second ends `yaroze debug`.
   - The console stays in the monitor's remote debugger once the session ends, with no way back to the monitor's prompt. Reset it before the next upload.
-- The library is the console's, and the program's ELF has no symbols for it. A program stopped inside the library has no backtrace past it. Set a breakpoint in the program and continue.
+- The library is the console's. A console that booted the clean monitor's disc has the clean library, and `yaroze debug` gives the debugger its functions, as in the emulator. Under the Net Yaroze boot disc's library the program's ELF has only the library's names, and a program stopped inside it has no backtrace past it: set a breakpoint in the program and continue.
 - Each stop reads the registers over the cable, a packet and its answer for each, about 2000 bytes on the cable in all. At 115200 bps that is a few tenths of a second a stop. At 9600 bps, with `--raise-baud=false`, it is a few seconds.
 
 [`yaroze`](../tools/yaroze.md#debugging) has every flag, and the differences between the emulator and a console in full.

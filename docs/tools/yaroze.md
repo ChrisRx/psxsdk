@@ -161,7 +161,7 @@ When the debugger that `yaroze debug` runs quits or kills the program, a program
 
 A breakpoint here is a `break` instruction written over the program while it runs, and taken out again when it stops. A watchpoint is the CPU's own data breakpoint, which the clean monitor sets for a program its `go` started: there is one, which covers 1, 2, 4 or more bytes as long as the size is a power of two and the address a multiple of it, and stops the program before the access. GDB watches anything else itself, by stepping, which is slow over the cable, and so does it under Sony's monitor, which has no way to set the CPU's. A step is the monitor's, which runs a jump or a branch together with its delay slot. Memory outside RAM, the scratchpad, the I/O ports and the BIOS is refused, since reading it would be a bus error in the monitor itself.
 
-The library a console has in memory has no symbols in the program's ELF, so a backtrace from inside the library stops there.
+A program built over the library has only the library's names in its ELF. When the library in memory is the clean one built into yaroze, as in the emulator or on a console that booted the clean monitor's disc, yaroze gives the debugger a copy of the ELF with the library's functions for the session, so that it breaks on them by name and a backtrace from inside the library reaches the program. Over another library, such as the boot disc's, a backtrace from inside it stops there.
 
 ## C projects
 

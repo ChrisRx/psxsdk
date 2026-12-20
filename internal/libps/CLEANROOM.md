@@ -115,6 +115,13 @@ summarize them:
   `summary.txt`, `first.txt`, `first/`, `calls/`, `text.txt`, `test.log`, `costs.txt`, `syms.txt` and `show.png` are fine.
 - `~/src/ChrisRx/libps-go-backup/`, `~/.claude/`, and any scratch files of
   other sessions.
+- A debugger on a program running over Sony's library: `yaroze debug` or any
+  other, in the emulator with `PSX_LIBPS_IMAGE` naming Sony's image or on a
+  console under the boot disc's library. It reads the library's memory and
+  instructions and names where a stop is, which the rules above forbid. Over
+  the clean library a debugger is fine: `yaroze debug` gives it the clean
+  image's functions only when that image is the one in memory
+  (`link.LibraryFuncs`), and never names anything in Sony's.
 
 If a question can only be answered by looking at one of these, stop and
 ask the spec side for a spec of the behavior instead.

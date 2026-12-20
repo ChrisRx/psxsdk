@@ -103,6 +103,9 @@ func TestSymbols(t *testing.T) {
 	assert.Equal(t, uint64(16), byName["ball"].Size)
 	assert.Equal(t, elf.STT_NOTYPE, elf.ST_TYPE(byName["_etext"].Info))
 	assert.Equal(t, elf.STT_NOTYPE, elf.ST_TYPE(byName["etext"].Info))
+	// The library's entry points stay absolute, for the debugger to name
+	// the clean library's functions only (LibrarySymbols).
+	assert.Equal(t, (*elf.Section)(nil), e.Section(".libps"))
 }
 
 // TestLines checks the line table: each line of tick is at an address in
